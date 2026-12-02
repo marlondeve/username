@@ -85,6 +85,7 @@ describe('52-Tile Board Architecture, Anti-Clustering, 2D/3D Coherence & Visual 
       ]);
     }
 
+
     // Exact 12 properties per side, exact 1 appearance of every company per side, 4 distinct non-repetitive orders
     const sideSequences: string[] = [];
     for (let side = 0; side < 4; side++) {

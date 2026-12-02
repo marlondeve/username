@@ -12,6 +12,7 @@ import {
   ActionAck,
   AdminBankInjectionSchema,
   AdminCompensatingEntrySchema,
+  AdminUpdateQrConfigSchema,
   BOARD_SIZE_V1,
   BOARD_SIZE_V2,
   BankDilemmaDecideSchema,
@@ -29,6 +30,7 @@ import {
   ProductQuizActivateSchema,
   ProductQuizAnswerSchema,
   ProductQuizStartSchema,
+  QrConfig,
   ReceivablePaySchema,
   RoleSession,
   RoleType,
@@ -38,6 +40,7 @@ import {
   ServerReassignSchema,
   formatMC,
   inferBoardVersion,
+  normalizeQrConfig,
 } from '@meritum/protocol';
 import {
   activateWonProductWithCode,
@@ -73,6 +76,7 @@ import {
   submitProductQuizAnswer,
   submitTeamRoll,
   updateProductCatalogItem,
+  updateQrConfig,
   updateSessionRules,
 } from '@meritum/game-engine';
 import { GameDatabase } from './db.js';
@@ -315,7 +319,38 @@ export async function createMeritumServer(options?: {
 
   app.get('/api/qr', async (req, res) => {
     try {
-      const joinCode = String(req.query.joinCode || realSession!.joinCode);
+      const requestedKey = String(
+        req.query.sessionId || req.query.joinCode || realSession!.joinCode
+      );
+      const targetSession = findSessionByIdOrCode(requestedKey);
+      const joinCode = String(req.query.joinCode || targetSession.joinCode);
+      const savedQr = normalizeQrConfig(targetSession.display.qr);
+
+      let effectiveQr: QrConfig = savedQr;
+      if (req.query.preview === '1') {
+        const previewPatch: Partial<QrConfig> = {};
+        if (typeof req.query.customBaseUrl === 'string') {
+          previewPatch.customBaseUrl = req.query.customBaseUrl;
+        }
+        if (typeof req.query.customFullUrl === 'string') {
+          previewPatch.customFullUrl = req.query.customFullUrl;
+        }
+        if (typeof req.query.darkColor === 'string') {
+          previewPatch.darkColor = req.query.darkColor;
+        }
+        if (typeof req.query.lightColor === 'string') {
+          previewPatch.lightColor = req.query.lightColor;
+        }
+        if (typeof req.query.errorCorrectionLevel === 'string') {
+          previewPatch.errorCorrectionLevel = req.query
+            .errorCorrectionLevel as QrConfig['errorCorrectionLevel'];
+        }
+        if (typeof req.query.margin === 'string' && req.query.margin.trim() !== '') {
+          previewPatch.margin = Number(req.query.margin);
+        }
+        effectiveQr = normalizeQrConfig({ ...savedQr, ...previewPatch });
+      }
+
       const forwardedHost = String(req.headers['x-forwarded-host'] || '')
         .split(',')[0]
         .trim();
@@ -331,25 +366,35 @@ export async function createMeritumServer(options?: {
       const lanIp = detectLanIpv4();
       const effectiveHost = hostHeader.replace(/^(localhost|127\.0\.0\.1)/i, lanIp);
       const proto = forwardedProto || req.protocol;
-      const baseUrl =
+      const autoBaseUrl =
         process.env.PUBLIC_BASE_URL && process.env.PUBLIC_BASE_URL.trim().length > 0
-          ? process.env.PUBLIC_BASE_URL.trim().replace(/\/$/, '')
+          ? process.env.PUBLIC_BASE_URL.trim().replace(/\/+$/, '')
           : `${proto}://${effectiveHost}${forwardedPrefix}`;
-      const joinUrl = `${baseUrl}/play?join=${encodeURIComponent(joinCode)}`;
+
+      const hasValidCustomFull = /^https?:\/\/.+/i.test(effectiveQr.customFullUrl);
+      const hasValidCustomBase = /^https?:\/\/.+/i.test(effectiveQr.customBaseUrl);
+      const baseUrl = hasValidCustomBase ? effectiveQr.customBaseUrl : autoBaseUrl;
+      const joinUrl = hasValidCustomFull
+        ? effectiveQr.customFullUrl
+        : `${baseUrl}/play?join=${encodeURIComponent(joinCode)}`;
+
       const qrDataUrl = await QRCode.toDataURL(joinUrl, {
-        errorCorrectionLevel: 'H',
-        margin: 2,
-        width: 360,
+        errorCorrectionLevel: effectiveQr.errorCorrectionLevel,
+        margin: effectiveQr.margin,
+        width: req.query.hiRes === '1' ? 1024 : 400,
         color: {
-          dark: '#0A0F1D',
-          light: '#FFFFFF',
+          dark: effectiveQr.darkColor,
+          light: effectiveQr.lightColor,
         },
       });
       res.json({
         ok: true,
         joinCode,
         joinUrl,
+        baseUrl,
+        autoBaseUrl,
         lanIp,
+        qrConfig: effectiveQr,
         qrDataUrl,
       });
     } catch (err) {
@@ -1321,6 +1366,38 @@ export async function createMeritumServer(options?: {
       cb?.(ack);
     });
 
+    socket.on('admin.updateQrConfig', async (raw: unknown, cb?: (ack: ActionAck) => void) => {
+      const parsed = AdminUpdateQrConfigSchema.safeParse(raw);
+      if (!parsed.success) {
+        cb?.({
+          ok: false,
+          requestId: 'invalid',
+          code: 'VALIDATION_ERROR',
+          error: parsed.error.issues[0]?.message ?? 'Datos inválidos para configuración del QR.',
+        });
+        return;
+      }
+      const req = parsed.data;
+      const session = findSessionByIdOrCode(req.sessionId || meta.sessionId);
+      const ack = updateQrConfig(
+        session,
+        { patch: req.patch, resetToDefaults: req.resetToDefaults },
+        {
+          role: meta.role,
+          actorId: 'ADMIN',
+          requestId: req.requestId,
+        }
+      );
+      if (ack.ok) {
+        await db.saveSession(session);
+        broadcastSessionSync(session, {
+          name: 'display.modeChanged',
+          payload: session.display,
+        });
+      }
+      cb?.(ack);
+    });
+
     socket.on(
       'admin.pause',
       async (payload: { sessionId?: string; requestId?: string }, cb?: (ack: ActionAck) => void) => {
@@ -1800,7 +1877,13 @@ export async function createMeritumServer(options?: {
         };
 
         if (payload.target === 'DEMO') {
+          const preservedQr = demoSession?.display?.qr
+            ? normalizeQrConfig(demoSession.display.qr)
+            : undefined;
           demoSession = createIsolatedDemoSession();
+          if (preservedQr) {
+            demoSession.display.qr = preservedQr;
+          }
           await resetAndSyncSession(demoSession);
           cb?.({
             ok: true,
@@ -1811,12 +1894,18 @@ export async function createMeritumServer(options?: {
           return;
         }
         if (payload.target === 'LIVE' && payload.confirmText === 'RESET') {
+          const preservedQr = realSession?.display?.qr
+            ? normalizeQrConfig(realSession.display.qr)
+            : undefined;
           realSession = createGameSession({
             id: 'ses_live_meritum',
             joinCode: 'MERITUM',
             name: 'Meritum Market Conquerors — Evento Oficial',
             isDemo: false,
           });
+          if (preservedQr) {
+            realSession.display.qr = preservedQr;
+          }
           await resetAndSyncSession(realSession);
           cb?.({
             ok: true,

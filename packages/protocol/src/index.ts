@@ -1658,6 +1658,89 @@ export interface RankingEntry {
   inDefault: boolean;
 }
 
+export type QrErrorCorrectionLevel = 'L' | 'M' | 'Q' | 'H';
+export type QrDisplaySize = 'SM' | 'MD' | 'LG';
+
+export interface QrConfig {
+  /** Optional base URL override (e.g. https://meritum.meritumtalks.com). Empty = auto-detect / PUBLIC_BASE_URL */
+  customBaseUrl: string;
+  /** Optional full custom URL encoded in the QR. Empty = {baseUrl}/play?join={joinCode} */
+  customFullUrl: string;
+  /** Heading displayed above QR on /display LOBBY_QR */
+  title: string;
+  /** Subtitle / instructions displayed under heading on /display LOBBY_QR */
+  subtitle: string;
+  /** QR foreground (modules) hex color (#RRGGBB) */
+  darkColor: string;
+  /** QR background hex color (#RRGGBB) */
+  lightColor: string;
+  /** QR visual size on /display (SM | MD | LG) */
+  displaySize: QrDisplaySize;
+  /** QR error correction level */
+  errorCorrectionLevel: QrErrorCorrectionLevel;
+  /** Quiet zone margin in modules (1..6) */
+  margin: number;
+  /** Show join URL text below QR on /display */
+  showUrlText: boolean;
+  /** Show join code badge below QR on /display */
+  showJoinCode: boolean;
+}
+
+export const DEFAULT_QR_CONFIG: QrConfig = {
+  customBaseUrl: '',
+  customFullUrl: '',
+  title: 'ÚNETE A TU CORPORACIÓN',
+  subtitle: 'Escanea el código QR desde tu móvil para elegir uno de los 12 equipos',
+  darkColor: '#0A0F1D',
+  lightColor: '#FFFFFF',
+  displaySize: 'MD',
+  errorCorrectionLevel: 'H',
+  margin: 2,
+  showUrlText: true,
+  showJoinCode: true,
+};
+
+export function normalizeQrConfig(raw?: Partial<QrConfig> | null): QrConfig {
+  const hexRe = /^#[0-9a-fA-F]{6}$/;
+  const validEc: QrErrorCorrectionLevel[] = ['L', 'M', 'Q', 'H'];
+  const validSizes: QrDisplaySize[] = ['SM', 'MD', 'LG'];
+  const trimStr = (v: unknown, maxLen: number, fallback: string) =>
+    typeof v === 'string' ? v.trim().slice(0, maxLen) : fallback;
+  const rawMargin =
+    typeof raw?.margin === 'number' && Number.isFinite(raw.margin)
+      ? Math.round(raw.margin)
+      : DEFAULT_QR_CONFIG.margin;
+  const parsedTitle = trimStr(raw?.title, 120, DEFAULT_QR_CONFIG.title);
+  return {
+    customBaseUrl: trimStr(raw?.customBaseUrl, 300, DEFAULT_QR_CONFIG.customBaseUrl).replace(
+      /\/+$/,
+      ''
+    ),
+    customFullUrl: trimStr(raw?.customFullUrl, 500, DEFAULT_QR_CONFIG.customFullUrl),
+    title: parsedTitle || DEFAULT_QR_CONFIG.title,
+    subtitle: trimStr(raw?.subtitle, 240, DEFAULT_QR_CONFIG.subtitle),
+    darkColor:
+      typeof raw?.darkColor === 'string' && hexRe.test(raw.darkColor.trim())
+        ? raw.darkColor.trim().toUpperCase()
+        : DEFAULT_QR_CONFIG.darkColor,
+    lightColor:
+      typeof raw?.lightColor === 'string' && hexRe.test(raw.lightColor.trim())
+        ? raw.lightColor.trim().toUpperCase()
+        : DEFAULT_QR_CONFIG.lightColor,
+    displaySize: validSizes.includes(raw?.displaySize as QrDisplaySize)
+      ? (raw!.displaySize as QrDisplaySize)
+      : DEFAULT_QR_CONFIG.displaySize,
+    errorCorrectionLevel: validEc.includes(raw?.errorCorrectionLevel as QrErrorCorrectionLevel)
+      ? (raw!.errorCorrectionLevel as QrErrorCorrectionLevel)
+      : DEFAULT_QR_CONFIG.errorCorrectionLevel,
+    margin: Math.min(6, Math.max(1, rawMargin)),
+    showUrlText:
+      typeof raw?.showUrlText === 'boolean' ? raw.showUrlText : DEFAULT_QR_CONFIG.showUrlText,
+    showJoinCode:
+      typeof raw?.showJoinCode === 'boolean' ? raw.showJoinCode : DEFAULT_QR_CONFIG.showJoinCode,
+  };
+}
+
 export interface DisplayState {
   mode: DisplayMode;
   cameraMode: DisplayCameraMode;
@@ -1668,6 +1751,7 @@ export interface DisplayState {
   fallback2D: boolean;
   reduceMotion: boolean;
   muted: boolean;
+  qr?: QrConfig;
   updatedAt: string;
 }
 
@@ -1900,6 +1984,41 @@ export const ReceivablePaySchema = ActionEnvelopeSchema.extend({
   receivableId: z.string().min(1),
 });
 
+const HexColorSchema = z
+  .string()
+  .trim()
+  .regex(/^#[0-9a-fA-F]{6}$/, 'Color hexadecimal inválido (#RRGGBB).');
+
+const OptionalHttpUrlSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .refine(
+    (val) => val === '' || /^https?:\/\/.+/i.test(val),
+    'La URL debe comenzar con http:// o https://'
+  );
+
+export const QrConfigPatchSchema = z.object({
+  customBaseUrl: OptionalHttpUrlSchema.optional(),
+  customFullUrl: OptionalHttpUrlSchema.optional(),
+  title: z.string().trim().max(120).optional(),
+  subtitle: z.string().trim().max(240).optional(),
+  darkColor: HexColorSchema.optional(),
+  lightColor: HexColorSchema.optional(),
+  displaySize: z.enum(['SM', 'MD', 'LG']).optional(),
+  errorCorrectionLevel: z.enum(['L', 'M', 'Q', 'H']).optional(),
+  margin: z.number().int().min(1).max(6).optional(),
+  showUrlText: z.boolean().optional(),
+  showJoinCode: z.boolean().optional(),
+});
+
+export const AdminUpdateQrConfigSchema = z.object({
+  sessionId: z.string().min(1),
+  requestId: z.string().min(1),
+  patch: QrConfigPatchSchema,
+  resetToDefaults: z.boolean().optional(),
+});
+
 export const DisplayModeChangeSchema = z.object({
   sessionId: z.string().min(1),
   requestId: z.string().min(1),
@@ -1912,6 +2031,7 @@ export const DisplayModeChangeSchema = z.object({
   fallback2D: z.boolean().optional(),
   reduceMotion: z.boolean().optional(),
   muted: z.boolean().optional(),
+  qr: QrConfigPatchSchema.optional(),
 });
 
 export const AdminCompensatingEntrySchema = z.object({

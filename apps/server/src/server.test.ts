@@ -296,4 +296,157 @@ describe('Meritum Server — PostgreSQL Persistence, Logos & 12-Team Integration
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   }, 45000);
+
+  it('Admin QR configurator updates /api/qr, syncs live to Display, supports preview mode, and survives session reset', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'meritum_qr_test_'));
+    const srv = await createMeritumServer({ port: 0, pgliteDataDir: tmpDir });
+    const baseUrl = `http://127.0.0.1:${srv.port}`;
+    const sockets: ClientSocket[] = [];
+
+    try {
+      const adminAuth = await fetch(`${baseUrl}/api/auth/role`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'ADMIN', pin: 'MERITUM-ADMIN-2026' }),
+      }).then((r) => r.json());
+
+      const adminSock = createClientSocket(baseUrl, {
+        auth: { token: adminAuth.token, role: 'ADMIN', sessionId: 'MERITUM' },
+      });
+      await new Promise<void>((resolve) => adminSock.on('connect', () => resolve()));
+      sockets.push(adminSock);
+
+      const displaySock = createClientSocket(baseUrl, {
+        auth: { role: 'DISPLAY', sessionId: 'MERITUM' },
+      });
+      await new Promise<void>((resolve) => displaySock.on('connect', () => resolve()));
+      sockets.push(displaySock);
+
+      // Non-admin (DISPLAY) must be rejected when trying to update QR config
+      const forbiddenAck = await new Promise<{ ok: boolean; code?: string }>((resolve) => {
+        displaySock.emit(
+          'admin.updateQrConfig',
+          {
+            sessionId: srv.getRealSession().id,
+            requestId: 'qr_forbidden',
+            patch: { title: 'HACKED' },
+          },
+          (ack: { ok: boolean; code?: string }) => resolve(ack)
+        );
+      });
+      expect(forbiddenAck.ok).toBe(false);
+      expect(forbiddenAck.code).toBe('FORBIDDEN_ROLE');
+
+      // Preview query must not mutate persisted QR config
+      const previewRes = await fetch(
+        `${baseUrl}/api/qr?joinCode=MERITUM&preview=1&customBaseUrl=${encodeURIComponent(
+          'https://preview.example.com'
+        )}&darkColor=%230F3D91`
+      ).then((r) => r.json());
+      expect(previewRes.ok).toBe(true);
+      expect(previewRes.joinUrl).toBe('https://preview.example.com/play?join=MERITUM');
+      expect(previewRes.qrConfig.darkColor).toBe('#0F3D91');
+
+      // Listen for live display update
+      const displaySynced = new Promise<{ qr?: { title?: string; customBaseUrl?: string; displaySize?: string } }>(
+        (resolve) => {
+          displaySock.once('display.modeChanged', (payload) => resolve(payload));
+        }
+      );
+
+      // Admin updates QR configuration
+      const updateAck = await new Promise<{ ok: boolean; data?: { customBaseUrl: string; title: string; displaySize: string } }>((resolve) => {
+        adminSock.emit(
+          'admin.updateQrConfig',
+          {
+            sessionId: srv.getRealSession().id,
+            requestId: 'qr_update_1',
+            patch: {
+              customBaseUrl: 'https://meritum.meritumtalks.com',
+              title: 'ESCANEA Y JUEGA',
+              subtitle: 'Elige tu empresa ahora',
+              darkColor: '#0F3D91',
+              lightColor: '#FFFFFF',
+              displaySize: 'LG',
+              errorCorrectionLevel: 'Q',
+              margin: 3,
+              showUrlText: false,
+            },
+          },
+          (ack: { ok: boolean; data?: { customBaseUrl: string; title: string; displaySize: string } }) =>
+            resolve(ack)
+        );
+      });
+      expect(updateAck.ok).toBe(true);
+      expect(updateAck.data?.customBaseUrl).toBe('https://meritum.meritumtalks.com');
+      expect(updateAck.data?.displaySize).toBe('LG');
+
+      const syncedDisplay = await displaySynced;
+      expect(syncedDisplay.qr?.title).toBe('ESCANEA Y JUEGA');
+      expect(syncedDisplay.qr?.customBaseUrl).toBe('https://meritum.meritumtalks.com');
+      expect(syncedDisplay.qr?.displaySize).toBe('LG');
+
+      // Saved /api/qr now serves the configured base URL & style
+      const savedQrRes = await fetch(`${baseUrl}/api/qr?joinCode=MERITUM`).then((r) => r.json());
+      expect(savedQrRes.ok).toBe(true);
+      expect(savedQrRes.joinUrl).toBe('https://meritum.meritumtalks.com/play?join=MERITUM');
+      expect(savedQrRes.qrConfig.darkColor).toBe('#0F3D91');
+      expect(savedQrRes.qrConfig.margin).toBe(3);
+      expect(savedQrRes.qrConfig.showUrlText).toBe(false);
+
+      // Custom full URL override takes precedence over base URL
+      const fullOverrideAck = await new Promise<{ ok: boolean }>((resolve) => {
+        adminSock.emit(
+          'admin.updateQrConfig',
+          {
+            sessionId: srv.getRealSession().id,
+            requestId: 'qr_update_full',
+            patch: { customFullUrl: 'https://meritum.meritumtalks.com/play?join=MERITUM&slot=vip' },
+          },
+          (ack: { ok: boolean }) => resolve(ack)
+        );
+      });
+      expect(fullOverrideAck.ok).toBe(true);
+      const fullQrRes = await fetch(`${baseUrl}/api/qr?joinCode=MERITUM`).then((r) => r.json());
+      expect(fullQrRes.joinUrl).toBe('https://meritum.meritumtalks.com/play?join=MERITUM&slot=vip');
+
+      // Resetting the live session preserves the custom QR configuration!
+      const resetAck = await new Promise<{ ok: boolean }>((resolve) => {
+        adminSock.emit(
+          'admin.resetSession',
+          { target: 'LIVE', confirmText: 'RESET', requestId: 'qr_reset_preserve' },
+          (ack: { ok: boolean }) => resolve(ack)
+        );
+      });
+      expect(resetAck.ok).toBe(true);
+      const afterResetQr = await fetch(`${baseUrl}/api/qr?joinCode=MERITUM`).then((r) => r.json());
+      expect(afterResetQr.joinUrl).toBe('https://meritum.meritumtalks.com/play?join=MERITUM&slot=vip');
+      expect(afterResetQr.qrConfig.title).toBe('ESCANEA Y JUEGA');
+
+      // Resetting QR to defaults works cleanly
+      const resetQrAck = await new Promise<{ ok: boolean }>((resolve) => {
+        adminSock.emit(
+          'admin.updateQrConfig',
+          {
+            sessionId: srv.getRealSession().id,
+            requestId: 'qr_reset_defaults',
+            patch: {},
+            resetToDefaults: true,
+          },
+          (ack: { ok: boolean }) => resolve(ack)
+        );
+      });
+      expect(resetQrAck.ok).toBe(true);
+      const defaultQrRes = await fetch(`${baseUrl}/api/qr?joinCode=MERITUM`).then((r) => r.json());
+      expect(defaultQrRes.qrConfig.customFullUrl).toBe('');
+      expect(defaultQrRes.qrConfig.customBaseUrl).toBe('');
+      expect(defaultQrRes.qrConfig.title).toBe('ÚNETE A TU CORPORACIÓN');
+    } finally {
+      for (const s of sockets) {
+        s.disconnect();
+      }
+      await srv.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }, 30000);
 });

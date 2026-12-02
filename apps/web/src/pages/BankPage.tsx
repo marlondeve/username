@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   COMPANIES,
   COMPANY_IDS,
@@ -10,6 +11,9 @@ import { CompanyLogo } from '../components/CompanyLogo.js';
 import { withBase } from '../basePath.js';
 
 export const BankPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const initialSession = searchParams.get('session') || undefined;
+
   const {
     token,
     setToken,
@@ -24,7 +28,14 @@ export const BankPage: React.FC = () => {
   } = useGameSocket({
     role: 'BANK',
     tokenKey: 'meritum_bank_token',
+    defaultSessionId: initialSession,
   });
+
+  useEffect(() => {
+    if (initialSession && token) {
+      switchSession(initialSession);
+    }
+  }, [initialSession, token, switchSession]);
 
   const [pinInput, setPinInput] = useState('MERITUM-BANK-2026');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -38,7 +49,7 @@ export const BankPage: React.FC = () => {
       const res = await fetch(withBase('/api/auth/role'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: 'BANK', pin: pinInput }),
+        body: JSON.stringify({ role: 'BANK', pin: pinInput, sessionId: initialSession }),
       }).then((r) => r.json());
       if (!res.ok) {
         setAuthError(res.error || 'PIN de Banca inválido');

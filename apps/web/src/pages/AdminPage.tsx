@@ -1,20 +1,44 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   COMPANIES,
   COMPANY_IDS,
   CompanyId,
+  DEFAULT_QR_CONFIG,
   DisplayCameraMode,
   DisplayMode,
   GraphicsQuality,
+  QrConfig,
+  QrDisplaySize,
+  QrErrorCorrectionLevel,
   formatGameCountdown,
   formatMC,
+  normalizeQrConfig,
   toCents,
 } from '@meritum/protocol';
 import { useGameSocket } from '../useGameSocket.js';
 import { CompanyLogo } from '../components/CompanyLogo.js';
-import { withBase } from '../basePath.js';
+import { APP_BASE_PATH, withBase } from '../basePath.js';
+
+interface AdminQrPreview {
+  joinCode: string;
+  joinUrl: string;
+  baseUrl: string;
+  autoBaseUrl: string;
+  lanIp: string;
+  qrDataUrl: string;
+}
+
+const QR_COLOR_PRESETS = [
+  { label: 'Clásico', darkColor: '#0A0F1D', lightColor: '#FFFFFF' },
+  { label: 'Meritum Azul', darkColor: '#0F3D91', lightColor: '#FFFFFF' },
+  { label: 'Nocturno', darkColor: '#22D3EE', lightColor: '#090F1E' },
+] as const;
 
 export const AdminPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const initialSession = searchParams.get('session') || undefined;
+
   const {
     token,
     setToken,
@@ -29,12 +53,27 @@ export const AdminPage: React.FC = () => {
   } = useGameSocket({
     role: 'ADMIN',
     tokenKey: 'meritum_admin_token',
+    defaultSessionId: initialSession,
   });
+
+  useEffect(() => {
+    if (initialSession && token) {
+      switchSession(initialSession);
+    }
+  }, [initialSession, token, switchSession]);
 
   const [pinInput, setPinInput] = useState('MERITUM-ADMIN-2026');
   const [authError, setAuthError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [confirmLiveReset, setConfirmLiveReset] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // QR configuration form state (synced from sessionView.display.qr)
+  const [qrDraft, setQrDraft] = useState<QrConfig>(() => ({ ...DEFAULT_QR_CONFIG }));
+  const [qrPreview, setQrPreview] = useState<AdminQrPreview | null>(null);
+  const [qrPreviewLoading, setQrPreviewLoading] = useState(false);
+  const [qrSaving, setQrSaving] = useState(false);
+  const [qrFeedback, setQrFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Announcement state
   const [annTitle, setAnnTitle] = useState('COMUNICADO DEL MERCADO');
@@ -91,6 +130,70 @@ export const AdminPage: React.FC = () => {
     }
   }, [sessionView?.id, sessionView?.boardVersion]);
 
+  const savedQrSignature = sessionView
+    ? JSON.stringify(normalizeQrConfig(sessionView.display.qr))
+    : '';
+
+  useEffect(() => {
+    if (sessionView) {
+      setQrDraft(normalizeQrConfig(sessionView.display.qr));
+      setQrFeedback(null);
+    }
+  }, [sessionView?.id, savedQrSignature]);
+
+  useEffect(() => {
+    if (!token || !sessionView || sessionView.myRole !== 'ADMIN') return;
+    let cancelled = false;
+    setQrPreviewLoading(true);
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({
+        preview: '1',
+        sessionId: sessionView.id,
+        joinCode: sessionView.joinCode,
+        basePath: APP_BASE_PATH,
+        customBaseUrl: qrDraft.customBaseUrl,
+        customFullUrl: qrDraft.customFullUrl,
+        darkColor: qrDraft.darkColor,
+        lightColor: qrDraft.lightColor,
+        errorCorrectionLevel: qrDraft.errorCorrectionLevel,
+        margin: String(qrDraft.margin),
+      });
+      fetch(withBase(`/api/qr?${params.toString()}`))
+        .then((r) => r.json())
+        .then((data) => {
+          if (!cancelled && data?.ok) {
+            setQrPreview({
+              joinCode: data.joinCode,
+              joinUrl: data.joinUrl,
+              baseUrl: data.baseUrl,
+              autoBaseUrl: data.autoBaseUrl,
+              lanIp: data.lanIp,
+              qrDataUrl: data.qrDataUrl,
+            });
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setQrPreviewLoading(false);
+        });
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    token,
+    sessionView?.id,
+    sessionView?.joinCode,
+    sessionView?.myRole,
+    qrDraft.customBaseUrl,
+    qrDraft.customFullUrl,
+    qrDraft.darkColor,
+    qrDraft.lightColor,
+    qrDraft.errorCorrectionLevel,
+    qrDraft.margin,
+  ]);
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
@@ -98,7 +201,7 @@ export const AdminPage: React.FC = () => {
       const res = await fetch(withBase('/api/auth/role'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: 'ADMIN', pin: pinInput }),
+        body: JSON.stringify({ role: 'ADMIN', pin: pinInput, sessionId: initialSession }),
       }).then((r) => r.json());
       if (!res.ok) {
         setAuthError(res.error || 'PIN inválido');
@@ -254,6 +357,187 @@ export const AdminPage: React.FC = () => {
     }
   };
 
+  const copyToClipboard = async (key: string, text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setStatusMsg(`📋 URL copiada (${label}): ${text}`);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 1800);
+    } catch {
+      setStatusMsg(`Copia manualmente: ${text}`);
+    }
+  };
+
+  const handleSaveQr = async (e?: React.FormEvent, alsoShowOnDisplay = false) => {
+    e?.preventDefault();
+    if (qrSaving) return;
+
+    const cleanBase = qrDraft.customBaseUrl.trim().replace(/\/+$/, '');
+    const cleanFull = qrDraft.customFullUrl.trim();
+    if (cleanBase && !/^https?:\/\/.+/i.test(cleanBase)) {
+      const msg = 'El Dominio Base debe comenzar con http:// o https://';
+      setQrFeedback({ ok: false, text: msg });
+      setStatusMsg(msg);
+      return;
+    }
+    if (cleanFull && !/^https?:\/\/.+/i.test(cleanFull)) {
+      const msg = 'La URL Completa personalizada debe comenzar con http:// o https://';
+      setQrFeedback({ ok: false, text: msg });
+      setStatusMsg(msg);
+      return;
+    }
+
+    setQrSaving(true);
+    setQrFeedback(null);
+    try {
+      const ack = await emitAction<QrConfig>('admin.updateQrConfig', {
+        patch: {
+          ...qrDraft,
+          customBaseUrl: cleanBase,
+          customFullUrl: cleanFull,
+        },
+        resetToDefaults: false,
+      });
+      if (!ack.ok) {
+        const msg = ack.error || 'No se pudo guardar la configuración del QR.';
+        setQrFeedback({ ok: false, text: msg });
+        setStatusMsg(msg);
+        return;
+      }
+      if (alsoShowOnDisplay) {
+        await emitAction('display.modeChanged', {
+          mode: 'LOBBY_QR',
+          announcementTitle: annTitle,
+          announcementBody: annBody,
+        });
+      }
+      const msg = alsoShowOnDisplay
+        ? '✓ QR guardado y proyectado ahora mismo en /display (LOBBY_QR).'
+        : '✓ Configuración del QR guardada y sincronizada en vivo con /display.';
+      setQrFeedback({ ok: true, text: msg });
+      setStatusMsg(msg);
+    } finally {
+      setQrSaving(false);
+    }
+  };
+
+  const handleResetQr = async () => {
+    if (qrSaving) return;
+    setQrSaving(true);
+    setQrFeedback(null);
+    try {
+      const ack = await emitAction<QrConfig>('admin.updateQrConfig', {
+        patch: {},
+        resetToDefaults: true,
+      });
+      if (ack.ok) {
+        setQrDraft({ ...DEFAULT_QR_CONFIG });
+        const msg = '↺ Configuración del QR restaurada a los valores por defecto.';
+        setQrFeedback({ ok: true, text: msg });
+        setStatusMsg(msg);
+      } else {
+        const msg = ack.error || 'No se pudo restaurar el QR.';
+        setQrFeedback({ ok: false, text: msg });
+        setStatusMsg(msg);
+      }
+    } finally {
+      setQrSaving(false);
+    }
+  };
+
+  const handleDownloadQrPng = async () => {
+    try {
+      const params = new URLSearchParams({
+        preview: '1',
+        hiRes: '1',
+        sessionId: sessionView.id,
+        joinCode: sessionView.joinCode,
+        basePath: APP_BASE_PATH,
+        customBaseUrl: qrDraft.customBaseUrl,
+        customFullUrl: qrDraft.customFullUrl,
+        darkColor: qrDraft.darkColor,
+        lightColor: qrDraft.lightColor,
+        errorCorrectionLevel: qrDraft.errorCorrectionLevel,
+        margin: String(qrDraft.margin),
+      });
+      const res = await fetch(withBase(`/api/qr?${params.toString()}`)).then((r) => r.json());
+      if (!res?.ok || !res.qrDataUrl) {
+        setStatusMsg('No se pudo generar el PNG en alta resolución.');
+        return;
+      }
+      const a = document.createElement('a');
+      a.href = res.qrDataUrl;
+      a.download = `meritum-qr-${sessionView.joinCode.toLowerCase()}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setStatusMsg(`⬇ QR descargado en HD (1024×1024) para ${sessionView.joinCode}.`);
+    } catch (err) {
+      setStatusMsg(`Error descargando QR: ${String(err)}`);
+    }
+  };
+
+  const currentOriginBase =
+    typeof window !== 'undefined' ? `${window.location.origin}${APP_BASE_PATH}` : '';
+  const publicBaseForDisplay = (
+    qrPreview?.baseUrl ||
+    qrDraft.customBaseUrl ||
+    currentOriginBase
+  ).replace(/\/+$/, '');
+  const activeCode = sessionView.joinCode;
+  const quickLaunchUrls = [
+    {
+      key: 'display',
+      icon: '🖥️',
+      label: 'Pantalla Gigante',
+      routeTag: '/display',
+      href: withBase(`/display?session=${encodeURIComponent(activeCode)}`),
+      publicUrl: `${publicBaseForDisplay}/display?session=${encodeURIComponent(activeCode)}`,
+      accent: 'border-cyan-500/40 hover:border-cyan-400',
+    },
+    {
+      key: 'bank',
+      icon: '🏦',
+      label: 'Terminal Banca',
+      routeTag: '/bank',
+      href: withBase(`/bank?session=${encodeURIComponent(activeCode)}`),
+      publicUrl: `${publicBaseForDisplay}/bank?session=${encodeURIComponent(activeCode)}`,
+      accent: 'border-amber-500/40 hover:border-amber-400',
+    },
+    {
+      key: 'play',
+      icon: '📱',
+      label: 'Jugadores',
+      routeTag: `/play?join=${activeCode}`,
+      href: withBase(`/play?join=${encodeURIComponent(activeCode)}`),
+      publicUrl:
+        qrPreview?.joinUrl || `${publicBaseForDisplay}/play?join=${encodeURIComponent(activeCode)}`,
+      accent: 'border-emerald-500/40 hover:border-emerald-400',
+    },
+    {
+      key: 'admin',
+      icon: '🎛️',
+      label: 'Consola Admin',
+      routeTag: '/admin',
+      href: withBase(`/admin?session=${encodeURIComponent(activeCode)}`),
+      publicUrl: `${publicBaseForDisplay}/admin?session=${encodeURIComponent(activeCode)}`,
+      accent: 'border-violet-500/40 hover:border-violet-400',
+    },
+    {
+      key: 'health',
+      icon: '🩺',
+      label: 'Estado API',
+      routeTag: '/api/health',
+      href: withBase('/api/health'),
+      publicUrl: `${publicBaseForDisplay}/api/health`,
+      accent: 'border-slate-600/60 hover:border-slate-400',
+    },
+  ];
+
+  const isQrDirty = JSON.stringify(normalizeQrConfig(qrDraft)) !== savedQrSignature;
+
   return (
     <div data-testid="admin-dashboard" className="min-h-screen p-6">
       {/* Top Bar */}
@@ -281,7 +565,7 @@ export const AdminPage: React.FC = () => {
         </div>
 
         {/* Switch Live vs Demo Session */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             data-testid="admin-switch-live"
             onClick={() => switchSession('MERITUM')}
@@ -314,6 +598,72 @@ export const AdminPage: React.FC = () => {
           </a>
         </div>
       </header>
+
+      {/* Quick Launch URLs Bar (Open Each Screen in a New Tab + Copy Link) */}
+      <section
+        data-testid="admin-urls-bar"
+        className="glass-panel mt-4 rounded-2xl px-5 py-3.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="font-display text-xs font-extrabold uppercase tracking-wider text-cyan-300">
+              🔗 Accesos Directos — Abrir en Nueva Pestaña
+            </span>
+            <span className="rounded bg-slate-800/90 px-2 py-0.5 font-mono-num text-[10px] font-bold text-slate-300">
+              Sala: {activeCode}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              document
+                .getElementById('admin-qr-config')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className="rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-2.5 py-1 text-[11px] font-bold text-cyan-200 hover:bg-cyan-900/60"
+          >
+            ⚙️ Configurar Código QR ↓
+          </button>
+        </div>
+
+        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          {quickLaunchUrls.map((u) => (
+            <div
+              key={u.key}
+              className={`flex items-center justify-between gap-2 rounded-xl border bg-slate-950/80 px-3 py-2 transition-colors ${u.accent}`}
+            >
+              <a
+                href={u.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid={`admin-open-url-${u.key}`}
+                className="flex min-w-0 flex-1 items-center gap-2 no-underline group"
+                title={`Abrir ${u.label} en nueva pestaña (${u.publicUrl})`}
+              >
+                <span className="text-base shrink-0">{u.icon}</span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1 text-xs font-extrabold text-white group-hover:text-cyan-300">
+                    <span className="truncate">{u.label}</span>
+                    <span className="text-[10px] text-cyan-400 shrink-0">↗</span>
+                  </div>
+                  <div className="truncate font-mono-num text-[10px] text-slate-400">
+                    {u.routeTag}
+                  </div>
+                </div>
+              </a>
+              <button
+                type="button"
+                data-testid={`admin-copy-url-${u.key}`}
+                onClick={() => copyToClipboard(u.key, u.publicUrl, u.label)}
+                title={`Copiar enlace público: ${u.publicUrl}`}
+                className="shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-bold text-slate-200 hover:border-cyan-400 hover:text-cyan-200"
+              >
+                {copiedKey === u.key ? '✓' : '📋'}
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
 
       {(lastError || statusMsg) && (
         <div className="mt-4 flex items-center justify-between rounded-xl border border-cyan-500/40 bg-slate-900/90 px-4 py-2.5 text-xs">
@@ -486,10 +836,423 @@ export const AdminPage: React.FC = () => {
             </div>
           </section>
 
+          {/* Live QR Code Configurator */}
+          <section
+            id="admin-qr-config"
+            data-testid="admin-qr-config-section"
+            className="glass-card border border-cyan-500/35 p-5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-sm font-extrabold uppercase text-cyan-400">
+                2. Configuración del Código QR
+              </h2>
+              {isQrDirty ? (
+                <span className="rounded-full bg-amber-500/20 border border-amber-400/50 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                  Cambios sin guardar
+                </span>
+              ) : (
+                <span className="rounded-full bg-emerald-500/15 border border-emerald-400/40 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                  Sincronizado
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-slate-400">
+              Personaliza la URL, textos, tamaño y colores del QR proyectado en{' '}
+              <code className="text-cyan-300">/display</code>.
+            </p>
+
+            {/* Live QR Preview Box */}
+            <div className="mt-3 flex flex-col items-center rounded-xl border border-slate-800 bg-slate-950/90 p-3.5 text-center">
+              <div className="text-[11px] font-extrabold text-cyan-300">
+                {qrDraft.title || DEFAULT_QR_CONFIG.title}
+              </div>
+              {qrDraft.subtitle && (
+                <div className="mt-0.5 text-[10px] text-slate-400 max-w-xs">
+                  {qrDraft.subtitle}
+                </div>
+              )}
+              <div
+                style={{ backgroundColor: qrDraft.lightColor }}
+                className="mt-2.5 rounded-xl p-2 shadow-lg"
+              >
+                {qrPreview?.qrDataUrl ? (
+                  <img
+                    data-testid="admin-qr-preview-image"
+                    src={qrPreview.qrDataUrl}
+                    alt={`Vista previa QR ${activeCode}`}
+                    className={`transition-opacity ${qrPreviewLoading ? 'opacity-60' : 'opacity-100'} ${
+                      qrDraft.displaySize === 'LG'
+                        ? 'h-44 w-44'
+                        : qrDraft.displaySize === 'SM'
+                          ? 'h-28 w-28'
+                          : 'h-36 w-36'
+                    }`}
+                  />
+                ) : (
+                  <div className="flex h-36 w-36 items-center justify-center text-xs font-bold text-slate-800">
+                    Generando QR...
+                  </div>
+                )}
+              </div>
+              {qrDraft.showJoinCode && (
+                <div className="mt-2 font-mono-num text-xs font-black tracking-widest text-amber-400">
+                  CÓDIGO: {activeCode}
+                </div>
+              )}
+              {qrPreview?.joinUrl && (
+                <div
+                  data-testid="admin-qr-resolved-url"
+                  className="mt-1 max-w-full break-all font-mono-num text-[10px] text-cyan-300"
+                >
+                  {qrPreview.joinUrl}
+                </div>
+              )}
+
+              <div className="mt-2.5 flex flex-wrap justify-center gap-1.5">
+                {qrPreview?.joinUrl && (
+                  <a
+                    href={qrPreview.joinUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="admin-qr-open-target"
+                    className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2.5 py-1 text-[10px] font-bold text-emerald-200 no-underline hover:bg-emerald-900/60"
+                  >
+                    ↗ Probar Enlace QR
+                  </a>
+                )}
+                {qrPreview?.joinUrl && (
+                  <button
+                    type="button"
+                    data-testid="admin-qr-copy-url"
+                    onClick={() => copyToClipboard('qr_url', qrPreview.joinUrl, 'Destino QR')}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-slate-200 hover:border-cyan-400"
+                  >
+                    {copiedKey === 'qr_url' ? '✓ Copiado' : '📋 Copiar Enlace'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="admin-qr-download-png"
+                  onClick={handleDownloadQrPng}
+                  className="rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-2.5 py-1 text-[10px] font-bold text-cyan-200 hover:bg-cyan-900/60"
+                >
+                  ⬇ Descargar PNG HD
+                </button>
+              </div>
+            </div>
+
+            <form onSubmit={(e) => handleSaveQr(e, false)} className="mt-3 space-y-2.5 text-xs">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-slate-300 font-semibold">
+                    Dominio Base (opcional)
+                  </label>
+                  <div className="flex gap-1">
+                    {currentOriginBase && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQrDraft((d) => ({ ...d, customBaseUrl: currentOriginBase }));
+                          setQrFeedback(null);
+                        }}
+                        className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-cyan-300 hover:bg-slate-700"
+                      >
+                        Usar este dominio
+                      </button>
+                    )}
+                    {qrDraft.customBaseUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQrDraft((d) => ({ ...d, customBaseUrl: '' }));
+                          setQrFeedback(null);
+                        }}
+                        className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-300 hover:bg-slate-700"
+                      >
+                        Auto
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <input
+                  data-testid="admin-qr-base-url-input"
+                  type="text"
+                  value={qrDraft.customBaseUrl}
+                  onChange={(e) => {
+                    setQrDraft((d) => ({ ...d, customBaseUrl: e.target.value }));
+                    setQrFeedback(null);
+                  }}
+                  placeholder={`Auto (${qrPreview?.autoBaseUrl || currentOriginBase || 'https://meritum.meritumtalks.com'})`}
+                  className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono-num text-[11px] text-white"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-slate-300 font-semibold">
+                    URL Completa Personalizada (opcional)
+                  </label>
+                  {qrDraft.customFullUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQrDraft((d) => ({ ...d, customFullUrl: '' }));
+                        setQrFeedback(null);
+                      }}
+                      className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-300 hover:bg-slate-700"
+                    >
+                      Limpiar
+                    </button>
+                  )}
+                </div>
+                <input
+                  data-testid="admin-qr-full-url-input"
+                  type="text"
+                  value={qrDraft.customFullUrl}
+                  onChange={(e) => {
+                    setQrDraft((d) => ({ ...d, customFullUrl: e.target.value }));
+                    setQrFeedback(null);
+                  }}
+                  placeholder="Vacío = usa {Dominio Base}/play?join=SALA"
+                  className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono-num text-[11px] text-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-2">
+                <div>
+                  <label className="text-slate-400">Título sobre el QR (/display)</label>
+                  <input
+                    data-testid="admin-qr-title-input"
+                    type="text"
+                    value={qrDraft.title}
+                    onChange={(e) => {
+                      setQrDraft((d) => ({ ...d, title: e.target.value }));
+                      setQrFeedback(null);
+                    }}
+                    maxLength={120}
+                    className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-400">Subtítulo / Instrucciones</label>
+                  <input
+                    data-testid="admin-qr-subtitle-input"
+                    type="text"
+                    value={qrDraft.subtitle}
+                    onChange={(e) => {
+                      setQrDraft((d) => ({ ...d, subtitle: e.target.value }));
+                      setQrFeedback(null);
+                    }}
+                    maxLength={240}
+                    className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="text-slate-400">Tamaño Pantalla</label>
+                  <select
+                    data-testid="admin-qr-size-select"
+                    value={qrDraft.displaySize}
+                    onChange={(e) => {
+                      setQrDraft((d) => ({
+                        ...d,
+                        displaySize: e.target.value as QrDisplaySize,
+                      }));
+                      setQrFeedback(null);
+                    }}
+                    className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-white"
+                  >
+                    <option value="SM">Pequeño</option>
+                    <option value="MD">Normal</option>
+                    <option value="LG">Grande (Auditorio)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-slate-400">Corrección</label>
+                  <select
+                    data-testid="admin-qr-ec-select"
+                    value={qrDraft.errorCorrectionLevel}
+                    onChange={(e) => {
+                      setQrDraft((d) => ({
+                        ...d,
+                        errorCorrectionLevel: e.target.value as QrErrorCorrectionLevel,
+                      }));
+                      setQrFeedback(null);
+                    }}
+                    className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-white"
+                  >
+                    <option value="L">L (7%)</option>
+                    <option value="M">M (15%)</option>
+                    <option value="Q">Q (25%)</option>
+                    <option value="H">H (30%)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-slate-400">Margen (1–6)</label>
+                  <input
+                    data-testid="admin-qr-margin-input"
+                    type="number"
+                    min={1}
+                    max={6}
+                    value={qrDraft.margin}
+                    onChange={(e) => {
+                      const val = Math.min(6, Math.max(1, Math.round(Number(e.target.value) || 2)));
+                      setQrDraft((d) => ({ ...d, margin: val }));
+                      setQrFeedback(null);
+                    }}
+                    className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-white"
+                  />
+                </div>
+              </div>
+
+              {/* Colors & High-Contrast Presets */}
+              <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5 space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
+                    <span>Color QR</span>
+                    <span className="flex items-center gap-1.5">
+                      <input
+                        data-testid="admin-qr-dark-color"
+                        type="color"
+                        value={qrDraft.darkColor}
+                        onChange={(e) => {
+                          setQrDraft((d) => ({ ...d, darkColor: e.target.value.toUpperCase() }));
+                          setQrFeedback(null);
+                        }}
+                        className="h-6 w-8 cursor-pointer rounded border border-slate-700 bg-transparent"
+                      />
+                      <span className="font-mono-num text-[10px] text-slate-400">
+                        {qrDraft.darkColor}
+                      </span>
+                    </span>
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
+                    <span>Fondo QR</span>
+                    <span className="flex items-center gap-1.5">
+                      <input
+                        data-testid="admin-qr-light-color"
+                        type="color"
+                        value={qrDraft.lightColor}
+                        onChange={(e) => {
+                          setQrDraft((d) => ({ ...d, lightColor: e.target.value.toUpperCase() }));
+                          setQrFeedback(null);
+                        }}
+                        className="h-6 w-8 cursor-pointer rounded border border-slate-700 bg-transparent"
+                      />
+                      <span className="font-mono-num text-[10px] text-slate-400">
+                        {qrDraft.lightColor}
+                      </span>
+                    </span>
+                  </label>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] text-slate-400">Estilos:</span>
+                  {QR_COLOR_PRESETS.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        setQrDraft((d) => ({
+                          ...d,
+                          darkColor: preset.darkColor,
+                          lightColor: preset.lightColor,
+                        }));
+                        setQrFeedback(null);
+                      }}
+                      className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-slate-200 hover:border-cyan-400"
+                    >
+                      <span
+                        style={{
+                          backgroundColor: preset.darkColor,
+                          borderColor: preset.lightColor,
+                        }}
+                        className="h-2.5 w-2.5 rounded-full border-2"
+                      />
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Visibility Toggles */}
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-slate-300">
+                <label className="flex items-center gap-1.5">
+                  <input
+                    data-testid="admin-qr-show-code-checkbox"
+                    type="checkbox"
+                    checked={qrDraft.showJoinCode}
+                    onChange={(e) => {
+                      setQrDraft((d) => ({ ...d, showJoinCode: e.target.checked }));
+                      setQrFeedback(null);
+                    }}
+                  />
+                  Mostrar código de sala
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <input
+                    data-testid="admin-qr-show-url-checkbox"
+                    type="checkbox"
+                    checked={qrDraft.showUrlText}
+                    onChange={(e) => {
+                      setQrDraft((d) => ({ ...d, showUrlText: e.target.checked }));
+                      setQrFeedback(null);
+                    }}
+                  />
+                  Mostrar URL debajo del QR
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="submit"
+                  data-testid="admin-save-qr-btn"
+                  disabled={qrSaving || !connected}
+                  className="btn-primary text-xs font-black"
+                >
+                  {qrSaving ? 'Guardando...' : '💾 Guardar QR'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="admin-save-and-project-qr-btn"
+                  disabled={qrSaving || !connected}
+                  onClick={() => handleSaveQr(undefined, true)}
+                  className="btn-success text-xs font-black"
+                >
+                  📱 Proyectar QR
+                </button>
+              </div>
+
+              <button
+                type="button"
+                data-testid="admin-reset-qr-btn"
+                disabled={qrSaving || !connected}
+                onClick={handleResetQr}
+                className="btn-secondary w-full text-[11px]"
+              >
+                ↺ Restaurar QR por Defecto
+              </button>
+
+              {qrFeedback && (
+                <div
+                  data-testid="admin-qr-feedback"
+                  className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold ${
+                    qrFeedback.ok
+                      ? 'border-emerald-500/50 bg-emerald-950/50 text-emerald-300'
+                      : 'border-rose-500/50 bg-rose-950/50 text-rose-300'
+                  }`}
+                >
+                  {qrFeedback.text}
+                </div>
+              )}
+            </form>
+          </section>
+
           {/* Guided Demo Rehearsal Controls */}
           <section className="glass-card border border-amber-500/30 p-5">
             <h2 className="font-display text-sm font-extrabold uppercase text-amber-400">
-              2. Ensayo Guiado (Modo Demo Aislado)
+              3. Ensayo Guiado (Modo Demo Aislado)
             </h2>
             <p className="mt-1 text-xs text-slate-400">
               Ejecuta secuencias predeterminadas sobre la sesión DEMO26 sin afectar nunca la
@@ -564,7 +1327,7 @@ export const AdminPage: React.FC = () => {
         <div className="col-span-12 lg:col-span-4 space-y-6">
           <section className="glass-card p-5">
             <h2 className="font-display text-sm font-extrabold uppercase text-cyan-400">
-              3. Control de Pantalla Gigante (/display)
+              4. Control de Pantalla Gigante (/display)
             </h2>
             <p className="mt-1 text-xs text-slate-400">
               Cambia la escena proyectada sin alterar el reloj ni la fase del motor.
@@ -735,7 +1498,7 @@ export const AdminPage: React.FC = () => {
           {/* Rule Configuration */}
           <section className="glass-card p-5">
             <h2 className="font-display text-sm font-extrabold uppercase text-cyan-400">
-              4. Parámetros de Reglas (v{sessionView.rules.version})
+              5. Parámetros de Reglas (v{sessionView.rules.version})
             </h2>
             <form onSubmit={handleSaveRules}>
               <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
@@ -950,7 +1713,7 @@ export const AdminPage: React.FC = () => {
         <div className="col-span-12 lg:col-span-4 space-y-6">
           <section className="glass-card p-5">
             <h2 className="font-display text-sm font-extrabold uppercase text-cyan-400">
-              5. Equipos, Capitanes y Patrimonio ({COMPANY_IDS.length} Equipos)
+              6. Equipos, Capitanes y Patrimonio ({COMPANY_IDS.length} Equipos)
             </h2>
             <div className="mt-3 max-h-[430px] overflow-y-auto space-y-2 pr-1">
               {COMPANY_IDS.map((cid) => {
@@ -1027,7 +1790,7 @@ export const AdminPage: React.FC = () => {
           {/* Audited Compensating Journal Entry & Bank Injection */}
           <section className="glass-card p-5">
             <h2 className="font-display text-sm font-extrabold uppercase text-cyan-400">
-              6. Asientos Compensatorios e Inyección Auditada
+              7. Asientos Compensatorios e Inyección Auditada
             </h2>
             <form onSubmit={handleCompensatingEntry} className="mt-3 space-y-2 text-xs">
               <div className="grid grid-cols-3 gap-2">

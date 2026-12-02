@@ -3,8 +3,10 @@ import { useSearchParams } from 'react-router-dom';
 import {
   COMPANIES,
   COMPANY_IDS,
+  QrConfig,
   formatGameCountdown,
   formatMC,
+  normalizeQrConfig,
 } from '@meritum/protocol';
 import { useGameSocket } from '../useGameSocket.js';
 import { Board3DScene } from '../components/Board3DScene.js';
@@ -17,7 +19,10 @@ interface QrPayload {
   ok: boolean;
   joinCode: string;
   joinUrl: string;
+  baseUrl?: string;
+  autoBaseUrl?: string;
   lanIp: string;
+  qrConfig?: QrConfig;
   qrDataUrl: string;
 }
 
@@ -55,19 +60,27 @@ export const DisplayPage: React.FC = () => {
     }
   }, [initialSession, switchSession]);
 
+  const qrConfig = normalizeQrConfig(sessionView?.display.qr);
+  const qrFetchKey = `${sessionView?.id || ''}|${sessionView?.joinCode || 'MERITUM'}|${qrConfig.customBaseUrl}|${qrConfig.customFullUrl}|${qrConfig.darkColor}|${qrConfig.lightColor}|${qrConfig.errorCorrectionLevel}|${qrConfig.margin}`;
+
   useEffect(() => {
+    let cancelled = false;
     const code = sessionView?.joinCode || 'MERITUM';
+    const sessionParam = sessionView?.id ? `&sessionId=${encodeURIComponent(sessionView.id)}` : '';
     fetch(
       withBase(
-        `/api/qr?joinCode=${encodeURIComponent(code)}&basePath=${encodeURIComponent(APP_BASE_PATH)}`
+        `/api/qr?joinCode=${encodeURIComponent(code)}${sessionParam}&basePath=${encodeURIComponent(APP_BASE_PATH)}`
       )
     )
       .then((r) => r.json())
       .then((data: QrPayload) => {
-        if (data.ok) setQrInfo(data);
+        if (!cancelled && data.ok) setQrInfo(data);
       })
-      .catch(() => { });
-  }, [sessionView?.joinCode]);
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [qrFetchKey]);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -299,22 +312,39 @@ export const DisplayPage: React.FC = () => {
             data-testid="scene-lobby-qr"
             className="grid h-full w-full grid-cols-12 gap-6 p-6 items-center"
           >
-            {/* Left 4 cols: High-Contrast Static QR Code */}
+            {/* Left 4 cols: High-Contrast Configurable QR Code */}
             <div className="col-span-4 flex flex-col items-center justify-center rounded-2xl border border-cyan-500/30 bg-slate-900/80 p-6 text-center shadow-2xl">
-              <div className="font-display text-base font-extrabold text-cyan-400">
-                ÚNETE A TU CORPORACIÓN
+              <div
+                data-testid="display-qr-title"
+                className="font-display text-base font-extrabold text-cyan-400"
+              >
+                {qrConfig.title}
               </div>
-              <p className="mt-1 text-xs text-slate-300">
-                Escanea el código QR desde tu móvil para elegir uno de los 12 equipos
-              </p>
+              {qrConfig.subtitle && (
+                <p
+                  data-testid="display-qr-subtitle"
+                  className="mt-1 text-xs text-slate-300"
+                >
+                  {qrConfig.subtitle}
+                </p>
+              )}
 
-              <div className="mt-4 rounded-2xl bg-white p-3.5 shadow-xl">
+              <div
+                style={{ backgroundColor: qrConfig.lightColor }}
+                className="mt-4 rounded-2xl p-3.5 shadow-xl"
+              >
                 {qrInfo?.qrDataUrl ? (
                   <img
                     data-testid="display-qr-image"
                     src={qrInfo.qrDataUrl}
                     alt={`QR Join ${sessionView.joinCode}`}
-                    className="h-56 w-56"
+                    className={
+                      qrConfig.displaySize === 'LG'
+                        ? 'h-72 w-72'
+                        : qrConfig.displaySize === 'SM'
+                          ? 'h-44 w-44'
+                          : 'h-56 w-56'
+                    }
                   />
                 ) : (
                   <div className="flex h-56 w-56 items-center justify-center text-slate-900 font-bold">
@@ -323,10 +353,12 @@ export const DisplayPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="mt-4 font-mono-num text-2xl font-black tracking-widest text-amber-400">
-                CÓDIGO: {sessionView.joinCode}
-              </div>
-              {qrInfo?.joinUrl && (
+              {qrConfig.showJoinCode && (
+                <div className="mt-4 font-mono-num text-2xl font-black tracking-widest text-amber-400">
+                  CÓDIGO: {sessionView.joinCode}
+                </div>
+              )}
+              {qrConfig.showUrlText && qrInfo?.joinUrl && (
                 <div
                   data-testid="display-qr-url"
                   className="mt-1 break-all font-mono-num text-xs text-cyan-300"
@@ -542,11 +574,14 @@ export const DisplayPage: React.FC = () => {
                         <img
                           src={qrInfo.qrDataUrl}
                           alt="QR Reconnect"
-                          className="h-36 w-36 rounded-lg bg-white p-2"
+                          style={{ backgroundColor: qrConfig.lightColor }}
+                          className="h-36 w-36 rounded-lg p-2"
                         />
-                        <span className="mt-2 font-mono-num text-xs text-cyan-300">
-                          Reconectar: {qrInfo.joinUrl}
-                        </span>
+                        {qrConfig.showUrlText && (
+                          <span className="mt-2 font-mono-num text-xs text-cyan-300">
+                            Reconectar: {qrInfo.joinUrl}
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>

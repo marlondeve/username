@@ -12,6 +12,7 @@ import {
   COMPANY_IDS,
   CompanyId,
   DEFAULT_BOARD_VERSION,
+  DEFAULT_QR_CONFIG,
   DEFAULT_RULE_CONFIG,
   DisplayCameraMode,
   DisplayMode,
@@ -35,6 +36,7 @@ import {
   PublicBankInvoiceDilemma,
   PublicServerQuizChallenge,
   PublicSessionView,
+  QrConfig,
   RankingEntry,
   Receivable,
   RoleType,
@@ -53,6 +55,7 @@ import {
   getBoardTilesByVersion,
   inferBoardVersion,
   normalizeProductActivationCode,
+  normalizeQrConfig,
   normalizeServerAccessCode,
   splitIntoFourBlocksCents,
 } from '@meritum/protocol';
@@ -492,6 +495,7 @@ export function createGameSession(options?: {
       fallback2D: false,
       reduceMotion: false,
       muted: false,
+      qr: { ...DEFAULT_QR_CONFIG },
       updatedAt: createdAt,
     },
     events: [],
@@ -4263,6 +4267,7 @@ export function setDisplayMode(
     fallback2D?: boolean;
     reduceMotion?: boolean;
     muted?: boolean;
+    qr?: Partial<QrConfig>;
   },
   ctx: EngineActionContext
 ): ActionAck<GameSession['display']> {
@@ -4315,6 +4320,10 @@ export function setDisplayMode(
   if (params.muted !== undefined) {
     session.display.muted = params.muted;
   }
+  if (params.qr !== undefined) {
+    const currentQr = normalizeQrConfig(session.display.qr);
+    session.display.qr = normalizeQrConfig({ ...currentQr, ...params.qr });
+  }
   session.display.updatedAt = createdAt;
   session.version += 1;
   session.updatedAt = createdAt;
@@ -4323,6 +4332,52 @@ export function setDisplayMode(
     ok: true,
     requestId: ctx.requestId,
     data: session.display,
+    sessionVersion: session.version,
+  };
+}
+
+export function updateQrConfig(
+  session: GameSession,
+  params: {
+    patch: Partial<QrConfig>;
+    resetToDefaults?: boolean;
+  },
+  ctx: EngineActionContext
+): ActionAck<QrConfig> {
+  if (ctx.role !== 'ADMIN') {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'FORBIDDEN_ROLE',
+      error: 'Solo Administración puede configurar el código QR.',
+    };
+  }
+  const createdAt = nowIso(ctx);
+  const previous = normalizeQrConfig(session.display.qr);
+  const next = params.resetToDefaults
+    ? { ...DEFAULT_QR_CONFIG }
+    : normalizeQrConfig({ ...previous, ...params.patch });
+
+  session.display.qr = next;
+  session.display.updatedAt = createdAt;
+  session.version += 1;
+  session.updatedAt = createdAt;
+
+  appendAuditLog(session, {
+    actorId: ctx.actorId,
+    role: ctx.role,
+    action: 'QR_CONFIG_UPDATED',
+    reason: params.resetToDefaults
+      ? 'Configuración del código QR restaurada a valores por defecto'
+      : 'Configuración del código QR actualizada desde /admin',
+    metadata: { previous, next },
+    createdAt,
+  });
+
+  return {
+    ok: true,
+    requestId: ctx.requestId,
+    data: next,
     sessionVersion: session.version,
   };
 }
@@ -4980,6 +5035,7 @@ export function buildRoleSessionView(
       ...session.display,
       cameraMode: session.display.cameraMode ?? 'OVERVIEW',
       cameraFocusCompanyId: session.display.cameraFocusCompanyId ?? null,
+      qr: normalizeQrConfig(session.display.qr),
     },
     recentEvents: publicEvents,
     myRole: viewer.role,
