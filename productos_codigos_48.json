@@ -1,0 +1,434 @@
+[
+  {
+    "empresa": "OpenAI",
+    "empresaId": "OPENAI",
+    "producto": "OpenAI API",
+    "numeroCasilla": 2,
+    "numeroProductoEmpresa": 1,
+    "zonaMesa": "PRODUCTOS 1",
+    "codigoProducto": "6VD"
+  },
+  {
+    "empresa": "OpenAI",
+    "empresaId": "OPENAI",
+    "producto": "Sora",
+    "numeroCasilla": 18,
+    "numeroProductoEmpresa": 2,
+    "zonaMesa": "PRODUCTOS 2",
+    "codigoProducto": "M76"
+  },
+  {
+    "empresa": "OpenAI",
+    "empresaId": "OPENAI",
+    "producto": "Codex",
+    "numeroCasilla": 30,
+    "numeroProductoEmpresa": 3,
+    "zonaMesa": "PRODUCTOS 3",
+    "codigoProducto": "FR2"
+  },
+  {
+    "empresa": "OpenAI",
+    "empresaId": "OPENAI",
+    "producto": "ChatGPT",
+    "numeroCasilla": 43,
+    "numeroProductoEmpresa": 4,
+    "zonaMesa": "PRODUCTOS 4",
+    "codigoProducto": "9VA"
+  },
+  {
+    "empresa": "NVIDIA",
+    "empresaId": "NVIDIA",
+    "producto": "CUDA",
+    "numeroCasilla": 3,
+    "numeroProductoEmpresa": 1,
+    "zonaMesa": "PRODUCTOS 1",
+    "codigoProducto": "P5M"
+  },
+  {
+    "empresa": "NVIDIA",
+    "empresaId": "NVIDIA",
+    "producto": "NVIDIA Omniverse",
+    "numeroCasilla": 24,
+    "numeroProductoEmpresa": 2,
+    "zonaMesa": "PRODUCTOS 2",
+    "codigoProducto": "E73"
+  },
+  {
+    "empresa": "NVIDIA",
+    "empresaId": "NVIDIA",
+    "producto": "DGX AI",
+    "numeroCasilla": 32,
+    "numeroProductoEmpresa": 3,
+    "zonaMesa": "PRODUCTOS 3",
+    "codigoProducto": "Y6B"
+  },
+  {
+    "empresa": "NVIDIA",
+    "empresaId": "NVIDIA",
+    "producto": "GeForce RTX",
+    "numeroCasilla": 40,
+    "numeroProductoEmpresa": 4,
+    "zonaMesa": "PRODUCTOS 4",
+    "codigoProducto": "26S"
+  },
+  {
+    "empresa": "Tesla",
+    "empresaId": "TESLA",
+    "producto": "Model Y",
+    "numeroCasilla": 5,
+    "numeroProductoEmpresa": 1,
+    "zonaMesa": "PRODUCTOS 1",
+    "codigoProducto": "Z79"
+  },
+  {
+    "empresa": "Tesla",
+    "empresaId": "TESLA",
+    "producto": "Powerwall",
+    "numeroCasilla": 21,
+    "numeroProductoEmpresa": 2,
+    "zonaMesa": "PRODUCTOS 2",
+    "codigoProducto": "SD6"
+  },
+  {
+    "empresa": "Tesla",
+    "empresaId": "TESLA",
+    "producto": "Cybertruck",
+    "numeroCasilla": 27,
+    "numeroProductoEmpresa": 3,
+    "zonaMesa": "PRODUCTOS 3",
+    "codigoProducto": "Q9D"
+  },
+  {
+    "empresa": "Tesla",
+    "empresaId": "TESLA",
+    "producto": "Megapack",
+    "numeroCasilla": 49,
+    "numeroProductoEmpresa": 4,
+    "zonaMesa": "PRODUCTOS 4",
+    "codigoProducto": "PQ7"
+  },
+  {
+    "empresa": "SpaceX",
+    "empresaId": "SPACEX",
+    "producto": "Starlink",
+    "numeroCasilla": 7,
+    "numeroProductoEmpresa": 1,
+    "zonaMesa": "PRODUCTOS 1",
+    "codigoProducto": "P23"
+  },
+  {
+    "empresa": "SpaceX",
+    "empresaId": "SPACEX",
+    "producto": "Dragon",
+    "numeroCasilla": 14,
+    "numeroProductoEmpresa": 2,
+    "zonaMesa": "PRODUCTOS 2",
+    "codigoProducto": "U25"
+  },
+  {
+    "empresa": "SpaceX",
+    "empresaId": "SPACEX",
+    "producto": "Starship",
+    "numeroCasilla": 37,
+    "numeroProductoEmpresa": 3,
+    "zonaMesa": "PRODUCTOS 3",
+    "codigoProducto": "54M"
+  },
+  {
+    "empresa": "SpaceX",
+    "empresaId": "SPACEX",
+    "producto": "Falcon 9",
+    "numeroCasilla": 47,
+    "numeroProductoEmpresa": 4,
+    "zonaMesa": "PRODUCTOS 4",
+    "codigoProducto": "VX7"
+  },
+  {
+    "empresa": "AWS",
+    "empresaId": "AWS",
+    "producto": "EC2 Cloud",
+    "numeroCasilla": 10,
+    "numeroProductoEmpresa": 1,
+    "zonaMesa": "PRODUCTOS 1",
+    "codigoProducto": "6Z8"
+  },
+  {
+    "empresa": "AWS",
+    "empresaId": "AWS",
+    "producto": "Bedrock AI",
+    "numeroCasilla": 16,
+    "numeroProductoEmpresa": 2,
+    "zonaMesa": "PRODUCTOS 2",
+    "codigoProducto": "8C9"
+  },
+  {
+    "empresa": "AWS",
+    "empresaId": "AWS",
+    "producto": "AWS Lambda",
+    "numeroCasilla": 33,
+    "numeroProductoEmpresa": 3,
+    "zonaMesa": "PRODUCTOS 3",
+    "codigoProducto": "X4X"
+  },
+  {
+    "empresa": "AWS",
+    "empresaId": "AWS",
+    "producto": "Amazon S3",
+    "numeroCasilla": 44,
+    "numeroProductoEmpresa": 4,
+    "zonaMesa": "PRODUCTOS 4",
+    "codigoProducto": "CA5"
+  },
+  {
+    "empresa": "Anduril",
+    "empresaId": "ANDURIL",
+    "producto": "Altius",
+    "numeroCasilla": 12,
+    "numeroProductoEmpresa": 1,
+    "zonaMesa": "PRODUCTOS 1",
+    "codigoProducto": "8TP"
+  },
+  {
+    "empresa": "Anduril",
+    "empresaId": "ANDURIL",
+    "producto": "Ghost",
+    "numeroCasilla": 23,
+    "numeroProductoEmpresa": 2,
+    "zonaMesa": "PRODUCTOS 2",
+    "codigoProducto": "3WG"
+  },
+  {
+    "empresa": "Anduril",
+    "empresaId": "ANDURIL",
+    "producto": "Fury Drone",
+    "numeroCasilla": 29,
+    "numeroProductoEmpresa": 3,
+    "zonaMesa": "PRODUCTOS 3",
+    "codigoProducto": "49M"
+  },
+  {
+    "empresa": "Anduril",
+    "empresaId": "ANDURIL",
+    "producto": "Lattice OS",
+    "numeroCasilla": 51,
+    "numeroProductoEmpresa": 4,
+    "zonaMesa": "PRODUCTOS 4",
+    "codigoProducto": "5YP"
+  },
+  {
+    "empresa": "Moderna",
+    "empresaId": "MODERNA",
+    "producto": "Vaccine Research",
+    "numeroCasilla": 6,
+    "numeroProductoEmpresa": 1,
+    "zonaMesa": "PRODUCTOS 1",
+    "codigoProducto": "S77"
+  },
+  {
+    "empresa": "Moderna",
+    "empresaId": "MODERNA",
+    "producto": "mRNA Platform",
+    "numeroCasilla": 15,
+    "numeroProductoEmpresa": 2,
+    "zonaMesa": "PRODUCTOS 2",
+    "codigoProducto": "C5V"
+  },
+  {
+    "empresa": "Moderna",
+    "empresaId": "MODERNA",
+    "producto": "Oncology Lab",
+    "numeroCasilla": 35,
+    "numeroProductoEmpresa": 3,
+    "zonaMesa": "PRODUCTOS 3",
+    "codigoProducto": "C82"
+  },
+  {
+    "empresa": "Moderna",
+    "empresaId": "MODERNA",
+    "producto": "Therapeutics Lab",
+    "numeroCasilla": 50,
+    "numeroProductoEmpresa": 4,
+    "zonaMesa": "PRODUCTOS 4",
+    "codigoProducto": "8U5"
+  },
+  {
+    "empresa": "BYD",
+    "empresaId": "BYD",
+    "producto": "Dolphin EV",
+    "numeroCasilla": 9,
+    "numeroProductoEmpresa": 1,
+    "zonaMesa": "PRODUCTOS 1",
+    "codigoProducto": "5KR"
+  },
+  {
+    "empresa": "BYD",
+    "empresaId": "BYD",
+    "producto": "Blade Battery",
+    "numeroCasilla": 17,
+    "numeroProductoEmpresa": 2,
+    "zonaMesa": "PRODUCTOS 2",
+    "codigoProducto": "94D"
+  },
+  {
+    "empresa": "BYD",
+    "empresaId": "BYD",
+    "producto": "Yangwang U8",
+    "numeroCasilla": 38,
+    "numeroProductoEmpresa": 3,
+    "zonaMesa": "PRODUCTOS 3",
+    "codigoProducto": "3BC"
+  },
+  {
+    "empresa": "BYD",
+    "empresaId": "BYD",
+    "producto": "Seal EV",
+    "numeroCasilla": 42,
+    "numeroProductoEmpresa": 4,
+    "zonaMesa": "PRODUCTOS 4",
+    "codigoProducto": "9ZA"
+  },
+  {
+    "empresa": "CrowdStrike",
+    "empresaId": "CROWDSTRIKE",
+    "producto": "Falcon Cloud Security",
+    "numeroCasilla": 8,
+    "numeroProductoEmpresa": 1,
+    "zonaMesa": "PRODUCTOS 1",
+    "codigoProducto": "G3J"
+  },
+  {
+    "empresa": "CrowdStrike",
+    "empresaId": "CROWDSTRIKE",
+    "producto": "Falcon XDR",
+    "numeroCasilla": 19,
+    "numeroProductoEmpresa": 2,
+    "zonaMesa": "PRODUCTOS 2",
+    "codigoProducto": "58E"
+  },
+  {
+    "empresa": "CrowdStrike",
+    "empresaId": "CROWDSTRIKE",
+    "producto": "Falcon Identity",
+    "numeroCasilla": 36,
+    "numeroProductoEmpresa": 3,
+    "zonaMesa": "PRODUCTOS 3",
+    "codigoProducto": "4XC"
+  },
+  {
+    "empresa": "CrowdStrike",
+    "empresaId": "CROWDSTRIKE",
+    "producto": "Charlotte AI",
+    "numeroCasilla": 46,
+    "numeroProductoEmpresa": 4,
+    "zonaMesa": "PRODUCTOS 4",
+    "codigoProducto": "AT4"
+  },
+  {
+    "empresa": "Stripe",
+    "empresaId": "STRIPE",
+    "producto": "Stripe Connect",
+    "numeroCasilla": 4,
+    "numeroProductoEmpresa": 1,
+    "zonaMesa": "PRODUCTOS 1",
+    "codigoProducto": "B2U"
+  },
+  {
+    "empresa": "Stripe",
+    "empresaId": "STRIPE",
+    "producto": "Stripe Billing",
+    "numeroCasilla": 22,
+    "numeroProductoEmpresa": 2,
+    "zonaMesa": "PRODUCTOS 2",
+    "codigoProducto": "WT5"
+  },
+  {
+    "empresa": "Stripe",
+    "empresaId": "STRIPE",
+    "producto": "Stripe Payments",
+    "numeroCasilla": 28,
+    "numeroProductoEmpresa": 3,
+    "zonaMesa": "PRODUCTOS 3",
+    "codigoProducto": "A45"
+  },
+  {
+    "empresa": "Stripe",
+    "empresaId": "STRIPE",
+    "producto": "Stripe Radar",
+    "numeroCasilla": 45,
+    "numeroProductoEmpresa": 4,
+    "zonaMesa": "PRODUCTOS 4",
+    "codigoProducto": "G3V"
+  },
+  {
+    "empresa": "Siemens",
+    "empresaId": "SIEMENS",
+    "producto": "Smart Grid",
+    "numeroCasilla": 11,
+    "numeroProductoEmpresa": 1,
+    "zonaMesa": "PRODUCTOS 1",
+    "codigoProducto": "VV2"
+  },
+  {
+    "empresa": "Siemens",
+    "empresaId": "SIEMENS",
+    "producto": "SIMATIC",
+    "numeroCasilla": 25,
+    "numeroProductoEmpresa": 2,
+    "zonaMesa": "PRODUCTOS 2",
+    "codigoProducto": "P7F"
+  },
+  {
+    "empresa": "Siemens",
+    "empresaId": "SIEMENS",
+    "producto": "Xcelerator",
+    "numeroCasilla": 31,
+    "numeroProductoEmpresa": 3,
+    "zonaMesa": "PRODUCTOS 3",
+    "codigoProducto": "US6"
+  },
+  {
+    "empresa": "Siemens",
+    "empresaId": "SIEMENS",
+    "producto": "SINAMICS",
+    "numeroCasilla": 41,
+    "numeroProductoEmpresa": 4,
+    "zonaMesa": "PRODUCTOS 4",
+    "codigoProducto": "69T"
+  },
+  {
+    "empresa": "IBM",
+    "empresaId": "IBM",
+    "producto": "IBM Cloud",
+    "numeroCasilla": 1,
+    "numeroProductoEmpresa": 1,
+    "zonaMesa": "PRODUCTOS 1",
+    "codigoProducto": "3ZS"
+  },
+  {
+    "empresa": "IBM",
+    "empresaId": "IBM",
+    "producto": "IBM Quantum",
+    "numeroCasilla": 20,
+    "numeroProductoEmpresa": 2,
+    "zonaMesa": "PRODUCTOS 2",
+    "codigoProducto": "F44"
+  },
+  {
+    "empresa": "IBM",
+    "empresaId": "IBM",
+    "producto": "watsonx",
+    "numeroCasilla": 34,
+    "numeroProductoEmpresa": 3,
+    "zonaMesa": "PRODUCTOS 3",
+    "codigoProducto": "B94"
+  },
+  {
+    "empresa": "IBM",
+    "empresaId": "IBM",
+    "producto": "IBM zSystems",
+    "numeroCasilla": 48,
+    "numeroProductoEmpresa": 4,
+    "zonaMesa": "PRODUCTOS 4",
+    "codigoProducto": "TG8"
+  }
+]

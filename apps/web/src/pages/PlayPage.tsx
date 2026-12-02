@@ -1,0 +1,3012 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  BankInvoiceDecision,
+  COMPANIES,
+  COMPANY_IDS,
+  CompanyId,
+  MAX_OPERATORS_PER_TEAM,
+  PRODUCT_PITY_ROLL_THRESHOLD,
+  PublicBankInvoiceDilemma,
+  PublicServerQuizChallenge,
+  Roll,
+  formatGameCountdown,
+  formatMC,
+  getCompanyProductNumber,
+  toCents,
+} from '@meritum/protocol';
+import { useGameSocket } from '../useGameSocket.js';
+import { CompanyLogo } from '../components/CompanyLogo.js';
+import {
+  MobileDiceStage,
+  MobileDiceStatus,
+  playMobileDiceFeedback,
+} from '../components/MobileDiceStage.js';
+import { MobileFullBoard } from '../components/MobileFullBoard.js';
+import { ZoomedMobileBoard } from '../components/ZoomedMobileBoard.js';
+import { withBase } from '../basePath.js';
+
+type MobileTab = 'TURN' | 'ASSETS' | 'MARKET' | 'BANK';
+
+interface AvailabilityResponse {
+  ok: boolean;
+  maxOperatorsPerTeam?: number;
+  maxParticipantsPerTeam: number;
+  occupiedCompanies: CompanyId[];
+  participantCounts: Record<CompanyId, number>;
+  spectatorCounts?: Record<CompanyId, number>;
+  hasCaptainByCompany?: Record<CompanyId, boolean>;
+  captainNames?: Record<CompanyId, string | null>;
+}
+
+export const PlayPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const joinFromUrl = searchParams.get('join') || 'MERITUM';
+  const teamParamKey = searchParams.get('slot') || 'default';
+
+  const {
+    token,
+    setToken,
+    sessionView,
+    setSessionView,
+    connected,
+    remainingSeconds,
+    gameRemainingSeconds,
+    lastError,
+    setLastError,
+    emitAction,
+  } = useGameSocket({
+    role: 'TEAM',
+    tokenKey: `meritum_team_token_${teamParamKey}`,
+    defaultSessionId: joinFromUrl,
+  });
+
+  const [joinCodeInput, setJoinCodeInput] = useState(joinFromUrl);
+  const [playerName, setPlayerName] = useState('');
+  const [selectedCompany, setSelectedCompany] = useState<CompanyId>('OPENAI');
+  const [occupiedCompanies, setOccupiedCompanies] = useState<CompanyId[]>([]);
+  const [spectatorCounts, setSpectatorCounts] = useState<Partial<Record<CompanyId, number>>>({});
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<MobileTab>('TURN');
+  const [showRulesModal, setShowRulesModal] = useState(false);
+  const [showFullBoardModal, setShowFullBoardModal] = useState(false);
+  const [activeQuiz, setActiveQuiz] = useState<PublicServerQuizChallenge | null>(null);
+  const [quizSubmitting, setQuizSubmitting] = useState(false);
+  const [productCodeInput, setProductCodeInput] = useState<string>('');
+  const [productCodeError, setProductCodeError] = useState<string | null>(null);
+  const [productCodeSubmitting, setProductCodeSubmitting] = useState(false);
+  const [serverCodeTargetTile, setServerCodeTargetTile] = useState<number | null>(null);
+  const [serverCodeInput, setServerCodeInput] = useState<string>('');
+  const [serverCodeError, setServerCodeError] = useState<string | null>(null);
+  const [serverCodeSubmitting, setServerCodeSubmitting] = useState(false);
+  const [reassignFromTile, setReassignFromTile] = useState<number | null>(null);
+  const [reassignSubmitting, setReassignSubmitting] = useState(false);
+  const [dismissedRejectedLoanIds, setDismissedRejectedLoanIds] = useState<string[]>([]);
+  const [dismissedSpectatorDilemmaId, setDismissedSpectatorDilemmaId] = useState<string | null>(
+    null
+  );
+  const [resolvedBankDilemma, setResolvedBankDilemma] =
+    useState<PublicBankInvoiceDilemma | null>(null);
+  const [bankDilemmaSubmitting, setBankDilemmaSubmitting] = useState(false);
+
+  // 3D Mobile Dice Animation State (persists cleanly across ROLL -> MOVE_SETTLE)
+  const [diceAnim, setDiceAnim] = useState<{
+    roundId: number;
+    status: MobileDiceStatus;
+    die1: number;
+    die2: number;
+    total: number;
+    spinCount: number;
+  }>({
+    roundId: 0,
+    status: 'IDLE',
+    die1: 3,
+    die2: 5,
+    total: 8,
+    spinCount: 0,
+  });
+  const diceTimerRef = useRef<number | null>(null);
+  const diceSpinCounterRef = useRef<number>(0);
+
+  // Clean up dice settle timer on unmount
+  useEffect(() => {
+    return () => {
+      if (diceTimerRef.current !== null) {
+        window.clearTimeout(diceTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Share Offer form state
+  const [offerTileIndex, setOfferTileIndex] = useState<number>(2);
+  const [offerSellerId, setOfferSellerId] = useState<CompanyId>('OPENAI');
+  const [offerPriceMc, setOfferPriceMc] = useState<string>('80');
+
+  // Loan request form state
+  const [loanPrincipalMc, setLoanPrincipalMc] = useState<string>('200');
+
+  // Poll team availability while on join screen so operator vs spectator slots stay accurate in real time
+  const refreshAvailability = async (code: string) => {
+    try {
+      const res: AvailabilityResponse = await fetch(
+        withBase(`/api/sessions/availability?joinCode=${encodeURIComponent(code.trim().toUpperCase())}`)
+      ).then((r) => r.json());
+      if (res.ok && Array.isArray(res.occupiedCompanies)) {
+        setOccupiedCompanies(res.occupiedCompanies);
+        if (res.spectatorCounts) {
+          setSpectatorCounts(res.spectatorCounts);
+        }
+      }
+    } catch {
+      // Ignore transient network errors during poll
+    }
+  };
+
+  useEffect(() => {
+    if (token && sessionView?.myCompanyId) return;
+    refreshAvailability(joinCodeInput);
+    const id = window.setInterval(() => refreshAvailability(joinCodeInput), 4000);
+    return () => window.clearInterval(id);
+  }, [token, sessionView?.myCompanyId, joinCodeInput]);
+
+  // Keep share offer selector synced to a valid active product with at least one non-self 25% seller
+  useEffect(() => {
+    if (!sessionView?.myCompanyId) return;
+    const myCid = sessionView.myCompanyId;
+    const negotiable = Object.values(sessionView.products).filter(
+      (p) => p.active && p.blocks.some((b) => b.ownerCompanyId !== myCid)
+    );
+    if (negotiable.length === 0) return;
+
+    const current = sessionView.products[offerTileIndex];
+    const currentValidSellers = current?.active
+      ? Array.from(
+          new Set(
+            current.blocks
+              .map((b) => b.ownerCompanyId)
+              .filter((owner) => owner !== myCid)
+          )
+        )
+      : [];
+
+    if (!current || !current.active || currentValidSellers.length === 0) {
+      const preferred =
+        negotiable.find((p) => p.founderCompanyId !== myCid) ?? negotiable[0];
+      const preferredSellers = Array.from(
+        new Set(
+          preferred.blocks
+            .map((b) => b.ownerCompanyId)
+            .filter((owner) => owner !== myCid)
+        )
+      );
+      setOfferTileIndex(preferred.tileIndex);
+      if (preferredSellers.length > 0) {
+        setOfferSellerId(
+          preferredSellers.includes(preferred.founderCompanyId)
+            ? preferred.founderCompanyId
+            : preferredSellers[0]
+        );
+      }
+      return;
+    }
+
+    if (!currentValidSellers.includes(offerSellerId)) {
+      setOfferSellerId(
+        currentValidSellers.includes(current.founderCompanyId)
+          ? current.founderCompanyId
+          : currentValidSellers[0]
+      );
+    }
+  }, [sessionView?.products, sessionView?.myCompanyId, offerTileIndex, offerSellerId]);
+
+  // Automatically bring player to Turn tab when a new ROLL window opens and close stale quiz outside INVEST
+  useEffect(() => {
+    if (!sessionView) return;
+    const rId = sessionView.currentRoundId;
+    if (sessionView.phase === 'ROLL') {
+      setActiveTab('TURN');
+      const rolledAlready =
+        sessionView.myCompanyId &&
+        sessionView.currentRound?.rolledCompanies.includes(sessionView.myCompanyId);
+      setDiceAnim((prev) => {
+        if (prev.roundId === rId) return prev;
+        if (diceTimerRef.current !== null) {
+          window.clearTimeout(diceTimerRef.current);
+          diceTimerRef.current = null;
+        }
+        return {
+          roundId: rId,
+          status: rolledAlready ? 'LANDED' : 'IDLE',
+          die1: 3,
+          die2: 5,
+          total: 8,
+          spinCount: prev.spinCount,
+        };
+      });
+    }
+    if (sessionView.phase && sessionView.phase !== 'INVEST') {
+      setActiveQuiz(null);
+      setProductCodeInput('');
+      setProductCodeError(null);
+      setServerCodeTargetTile(null);
+      setServerCodeInput('');
+      setServerCodeError(null);
+      setReassignFromTile(null);
+    }
+    if (sessionView.phase === 'ROLL' || sessionView.phase === 'FINISHED') {
+      setResolvedBankDilemma(null);
+    }
+  }, [sessionView?.phase, sessionView?.currentRoundId]);
+
+  // If the server auto-rolled for this team when entering MOVE_SETTLE, animate the revealed dice cleanly
+  useEffect(() => {
+    if (!sessionView?.myCompanyId) return;
+    const rId = sessionView.currentRoundId;
+    const rev = sessionView.currentRound?.revealedRolls?.[sessionView.myCompanyId];
+    if (!rev || rId <= 0) return;
+
+    setDiceAnim((prev) => {
+      if (prev.roundId === rId && (prev.status === 'ROLLING' || prev.status === 'LANDED')) {
+        if (prev.die1 !== rev.die1 || prev.die2 !== rev.die2) {
+          return { ...prev, die1: rev.die1, die2: rev.die2, total: rev.total };
+        }
+        return prev;
+      }
+      diceSpinCounterRef.current += 1;
+      const nextSpin = diceSpinCounterRef.current;
+      if (diceTimerRef.current !== null) {
+        window.clearTimeout(diceTimerRef.current);
+      }
+      diceTimerRef.current = window.setTimeout(() => {
+        setDiceAnim((cur) =>
+          cur.roundId === rId ? { ...cur, status: 'LANDED' } : cur
+        );
+        diceTimerRef.current = null;
+      }, 1220);
+
+      return {
+        roundId: rId,
+        status: 'ROLLING',
+        die1: rev.die1,
+        die2: rev.die2,
+        total: rev.total,
+        spinCount: nextSpin,
+      };
+    });
+  }, [
+    sessionView?.currentRoundId,
+    sessionView?.myCompanyId,
+    sessionView?.currentRound?.revealedRolls,
+  ]);
+
+  const handleJoinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setJoinError(null);
+    try {
+      const res = await fetch(withBase('/api/sessions/join'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          joinCode: joinCodeInput.trim().toUpperCase(),
+          name: playerName.trim(),
+          companyId: selectedCompany,
+        }),
+      }).then((r) => r.json());
+
+      if (!res.ok) {
+        setJoinError(res.error || 'No fue posible unirse al equipo.');
+        refreshAvailability(joinCodeInput);
+        return;
+      }
+
+      setToken(res.token);
+      setSessionView(res.view);
+    } catch (err) {
+      setJoinError(String(err));
+    }
+  };
+
+  // ZERO-SCROLL MOBILE JOIN SCREEN (fits cleanly inside 390x844)
+  if (!token || !sessionView || !sessionView.myCompanyId) {
+    return (
+      <div className="flex h-[100dvh] max-h-[100dvh] w-full items-center justify-center overflow-hidden bg-[#040814] p-2.5">
+        <form
+          onSubmit={handleJoinSubmit}
+          data-testid="play-join-form"
+          className="glass-panel flex h-full max-h-[780px] w-full max-w-md flex-col justify-between rounded-2xl p-3.5"
+        >
+          <div className="text-center">
+            <div className="font-display text-sm font-black tracking-wide text-cyan-400">
+              MERITUM MARKET CONQUERORS
+            </div>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              <strong>1.º = Operador con control</strong> • Siguientes ={' '}
+              <span className="text-sky-300 font-semibold">Espectadores (solo ver)</span>
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-300">
+                Código Sala
+              </label>
+              <input
+                data-testid="play-joincode-input"
+                type="text"
+                value={joinCodeInput}
+                onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                className="mt-0.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono-num text-xs font-bold text-white"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-300">
+                Tu Nombre
+              </label>
+              <input
+                data-testid="play-name-input"
+                type="text"
+                value={playerName}
+                onChange={(e) => setPlayerName(e.target.value)}
+                placeholder="Ej. Carlos Mendoza"
+                className="mt-0.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="min-h-0 flex-1 flex flex-col justify-center my-2">
+            <label className="block text-[10px] font-bold uppercase text-slate-300 mb-1.5">
+              Corporaciones (12 Equipos • {MAX_OPERATORS_PER_TEAM} Operador + Espectadores)
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {COMPANY_IDS.map((cid) => {
+                const c = COMPANIES[cid];
+                const isOccupied = occupiedCompanies.includes(cid);
+                const specCnt = spectatorCounts[cid] ?? 0;
+                const isSelected = selectedCompany === cid;
+                return (
+                  <button
+                    key={cid}
+                    type="button"
+                    data-testid={`play-select-company-${cid}`}
+                    onClick={() => setSelectedCompany(cid)}
+                    style={{
+                      borderColor: isSelected
+                        ? c.color
+                        : isOccupied
+                          ? 'rgba(56,189,248,0.42)'
+                          : 'rgba(148,163,184,0.25)',
+                      backgroundColor: isSelected
+                        ? `${c.color}28`
+                        : isOccupied
+                          ? 'rgba(12,26,48,0.82)'
+                          : 'rgba(15,23,42,0.85)',
+                    }}
+                    className="flex flex-col items-center rounded-xl border-2 px-1.5 py-2 text-center transition-all"
+                  >
+                    <CompanyLogo companyId={cid} size="sm" />
+                    <span className="mt-1 text-[11px] font-extrabold text-white truncate w-full leading-tight">
+                      {c.shortName}
+                    </span>
+                    <span
+                      className={`font-mono-num text-[9px] font-bold ${
+                        isOccupied ? 'text-sky-300' : 'text-emerald-400'
+                      }`}
+                    >
+                      {isOccupied
+                        ? specCnt > 0
+                          ? `👁 Ver (+${specCnt})`
+                          : '👁 Espectador'
+                        : '★ Operador'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            {joinError && (
+              <div
+                data-testid="play-join-error"
+                className="mb-2 rounded-lg border border-rose-500/50 bg-rose-500/20 px-2.5 py-1.5 text-[11px] font-semibold text-rose-200"
+              >
+                {joinError}
+              </div>
+            )}
+
+            <button
+              data-testid="play-join-submit"
+              type="submit"
+              className={`w-full py-2.5 text-sm font-black ${
+                occupiedCompanies.includes(selectedCompany)
+                  ? 'rounded-xl border border-sky-400/60 bg-sky-600 text-white shadow-lg shadow-sky-950/50 hover:bg-sky-500 transition-colors'
+                  : 'btn-primary'
+              }`}
+            >
+              {occupiedCompanies.includes(selectedCompany)
+                ? `👁 Entrar como Espectador — ${COMPANIES[selectedCompany].shortName}`
+                : `★ Ingresar como Operador — ${COMPANIES[selectedCompany].shortName}`}
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  const myCompanyId = sessionView.myCompanyId;
+  const company = COMPANIES[myCompanyId];
+  const myTeam = sessionView.teams[myCompanyId];
+  const myRanking = sessionView.ranking.find((r) => r.companyId === myCompanyId);
+  const myParticipant = sessionView.participants.find(
+    (p) => p.id === sessionView.myParticipantId
+  );
+  const isCaptain = Boolean(
+    !sessionView.myIsSpectator &&
+      myParticipant?.isCaptain &&
+      (!myTeam.captainParticipantId ||
+        myTeam.captainParticipantId === sessionView.myParticipantId)
+  );
+  const isSpectator = !isCaptain;
+  const teamCaptainName =
+    sessionView.participants.find(
+      (p) => p.companyId === myCompanyId && p.isCaptain
+    )?.name ?? null;
+
+  const hasRolledThisRound =
+    sessionView.currentRound?.rolledCompanies.includes(myCompanyId) ?? false;
+  const myRevealedRoll =
+    sessionView.currentRound?.revealedRolls?.[myCompanyId] ?? null;
+
+  const landedTile = sessionView.tiles[myTeam.position];
+  const landedProduct = sessionView.products[myTeam.position];
+  const hasLandedOwnInactive =
+    sessionView.phase === 'INVEST' &&
+    !sessionView.paused &&
+    !myTeam.inDefault &&
+    Boolean(
+      landedProduct &&
+        landedProduct.founderCompanyId === myCompanyId &&
+        !landedProduct.active
+    );
+  const canBuyLandedProduct = isCaptain && hasLandedOwnInactive;
+
+  const ownAllProducts = Object.values(sessionView.products)
+    .filter((p) => p.founderCompanyId === myCompanyId)
+    .sort((a, b) => a.tileIndex - b.tileIndex);
+  const ownActiveProducts = ownAllProducts.filter((p) => p.active);
+  const ownInactiveProducts = ownAllProducts.filter((p) => !p.active);
+  const rollsWithoutOwn = myTeam.rollsWithoutOwnProduct ?? 0;
+  const hasPityProductUnlocked =
+    sessionView.phase === 'INVEST' &&
+    !sessionView.paused &&
+    !myTeam.inDefault &&
+    ownInactiveProducts.length > 0 &&
+    rollsWithoutOwn >= PRODUCT_PITY_ROLL_THRESHOLD;
+  const isPityProductUnlocked = isCaptain && hasPityProductUnlocked;
+  const failedRemotePityThisRound = (sessionView.teamServerQuizzes ?? []).some(
+    (q) => q.status === 'FAILED' && q.tileIndex !== myTeam.position
+  );
+  const allActiveProducts = Object.values(sessionView.products)
+    .filter((p) => p.active)
+    .sort((a, b) => a.tileIndex - b.tileIndex);
+  const negotiableActiveProducts = allActiveProducts.filter((p) =>
+    p.blocks.some((b) => b.ownerCompanyId !== myCompanyId)
+  );
+  const rivalShareProducts = allActiveProducts.filter(
+    (p) =>
+      p.founderCompanyId !== myCompanyId &&
+      p.blocks.some((b) => b.ownerCompanyId === myCompanyId)
+  );
+
+  // Server purchase allowance: 1 purchasable server slot per own active product (freely assignable up to 4/product)
+  const pendingBankServerCount = (sessionView.teamServerUpgrades ?? []).filter(
+    (u) => u.companyId === myCompanyId && u.status === 'PENDING_BANK'
+  ).length;
+  const teamCommittedServers =
+    ownActiveProducts.reduce((sum, p) => sum + p.servers + p.pendingServersNextRound, 0) +
+    pendingBankServerCount;
+  const serverAllowanceMax = ownActiveProducts.length;
+  const remainingServerSlots = Math.max(0, serverAllowanceMax - teamCommittedServers);
+
+  const selectedOfferProduct = sessionView.products[offerTileIndex];
+  const validOfferSellers = selectedOfferProduct?.active
+    ? Array.from(
+        new Set(
+          selectedOfferProduct.blocks
+            .map((b) => b.ownerCompanyId)
+            .filter((owner) => owner !== myCompanyId)
+        )
+      )
+    : [];
+
+  const canQuickOfferLanded =
+    sessionView.phase === 'INVEST' &&
+    !sessionView.paused &&
+    isCaptain &&
+    !myTeam.inDefault &&
+    Boolean(
+      landedProduct &&
+        landedProduct.active &&
+        landedProduct.blocks.some((b) => b.ownerCompanyId !== myCompanyId)
+    );
+
+  const myOffers = sessionView.teamOffers ?? [];
+  const incomingOffers = myOffers.filter(
+    (o) =>
+      (o.status === 'PENDING' && o.sellerCompanyId === myCompanyId) ||
+      (o.status === 'COUNTERED' && o.buyerCompanyId === myCompanyId)
+  );
+  const mySentOffers = myOffers
+    .filter((o) => o.buyerCompanyId === myCompanyId)
+    .slice(-5)
+    .reverse();
+  const myLoans = sessionView.teamLoans ?? [];
+  const pendingLoans = myLoans.filter((l) => l.status === 'PENDING');
+  const activeLoans = myLoans.filter((l) => l.status === 'ACTIVE');
+  const rejectedLoans = myLoans
+    .filter((l) => l.status === 'REJECTED')
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const unseenRejectedLoan =
+    rejectedLoans.find((l) => !dismissedRejectedLoanIds.includes(l.id)) ?? null;
+  const myReceivables = sessionView.teamReceivables ?? [];
+  const myOpenDebts = myReceivables.filter(
+    (r) => r.debtorCompanyId === myCompanyId && r.status === 'OPEN'
+  );
+  const myTransfersThisRound = (sessionView.currentRound?.settlementTransfers ?? []).filter(
+    (tr) => tr.fromId === myCompanyId || tr.toId === myCompanyId
+  );
+  const myRoundQuizzes = sessionView.teamServerQuizzes ?? [];
+  const pendingProductCodeQuizzes = myRoundQuizzes.filter(
+    (q) => q.status === 'WON_AWAITING_CODE' && !sessionView.products[q.tileIndex]?.active
+  );
+  const pendingBankDilemma =
+    (sessionView.teamBankDilemmas ?? []).find((d) => d.status === 'PENDING') ?? null;
+
+  const availableCash = myTeam.cashCents - myTeam.reservedCashCents;
+
+  const isDiceForCurrentRound = diceAnim.roundId === sessionView.currentRoundId;
+  const effectiveDiceStatus: MobileDiceStatus = isDiceForCurrentRound
+    ? diceAnim.status
+    : myRevealedRoll || hasRolledThisRound
+      ? 'LANDED'
+      : 'IDLE';
+  const effectiveDie1 = myRevealedRoll?.die1 ?? (isDiceForCurrentRound ? diceAnim.die1 : 3);
+  const effectiveDie2 = myRevealedRoll?.die2 ?? (isDiceForCurrentRound ? diceAnim.die2 : 5);
+  const rolledCount = sessionView.currentRound?.rolledCompanies.length ?? 0;
+
+  const rawActiveBankDilemma =
+    resolvedBankDilemma && resolvedBankDilemma.roundId === sessionView.currentRoundId
+      ? resolvedBankDilemma
+      : (sessionView.phase === 'MOVE_SETTLE' || sessionView.phase === 'INVEST') &&
+          effectiveDiceStatus !== 'ROLLING'
+        ? pendingBankDilemma
+        : null;
+  const activeBankDilemma =
+    rawActiveBankDilemma &&
+    !(isSpectator && dismissedSpectatorDilemmaId === rawActiveBankDilemma.id)
+      ? rawActiveBankDilemma
+      : null;
+
+  const handleRollDice = async () => {
+    if (!connected || sessionView.paused || hasRolledThisRound || !isCaptain) return;
+    if (diceAnim.roundId === sessionView.currentRoundId && diceAnim.status === 'ROLLING') return;
+
+    const roundId = sessionView.currentRoundId;
+    playMobileDiceFeedback();
+    diceSpinCounterRef.current += 1;
+    const nextSpin = diceSpinCounterRef.current;
+
+    if (diceTimerRef.current !== null) {
+      window.clearTimeout(diceTimerRef.current);
+      diceTimerRef.current = null;
+    }
+
+    setDiceAnim({
+      roundId,
+      status: 'ROLLING',
+      die1: ((nextSpin + myTeam.position) % 6) + 1,
+      die2: ((nextSpin * 2 + myTeam.position + 2) % 6) + 1,
+      total: 0,
+      spinCount: nextSpin,
+    });
+
+    const ack = await emitAction<Roll>('roll.request', {
+      companyId: myCompanyId,
+    });
+
+    if (ack.ok && ack.data) {
+      const rolled = ack.data;
+      setDiceAnim((prev) => ({
+        ...prev,
+        roundId,
+        status: 'ROLLING',
+        die1: rolled.die1,
+        die2: rolled.die2,
+        total: rolled.total,
+        spinCount: nextSpin,
+      }));
+      diceTimerRef.current = window.setTimeout(() => {
+        setDiceAnim((cur) =>
+          cur.roundId === roundId
+            ? {
+                ...cur,
+                status: 'LANDED',
+                die1: rolled.die1,
+                die2: rolled.die2,
+                total: rolled.total,
+              }
+            : cur
+        );
+        setFeedbackMsg(
+          `🎲 Dados: ${rolled.die1} + ${rolled.die2} = ${rolled.total} casillas.`
+        );
+        diceTimerRef.current = null;
+      }, 1180);
+    } else {
+      setDiceAnim((prev) =>
+        prev.roundId === roundId ? { ...prev, status: 'IDLE' } : prev
+      );
+    }
+  };
+
+  const handleStartProductQuiz = async (tileIndex: number) => {
+    if (!isCaptain) return;
+    const ack = await emitAction<PublicServerQuizChallenge>('product.quiz.start', {
+      companyId: myCompanyId,
+      tileIndex,
+    });
+    if (ack.ok && ack.data) {
+      setProductCodeInput('');
+      setProductCodeError(null);
+      setActiveQuiz(ack.data);
+    }
+  };
+
+  const handleOpenServerCodeModal = (tileIndex: number) => {
+    if (!isCaptain) return;
+    setServerCodeTargetTile(tileIndex);
+    setServerCodeInput('');
+    setServerCodeError(null);
+  };
+
+  const handleReassignServer = async (fromTileIndex: number, toTileIndex: number) => {
+    if (!isCaptain || reassignSubmitting) return;
+    setReassignSubmitting(true);
+    try {
+      const ack = await emitAction('server.reassign', {
+        companyId: myCompanyId,
+        fromTileIndex,
+        toTileIndex,
+      });
+      if (ack.ok) {
+        const fromName = sessionView.products[fromTileIndex]?.name ?? `#${fromTileIndex}`;
+        const toName = sessionView.products[toTileIndex]?.name ?? `#${toTileIndex}`;
+        setFeedbackMsg(
+          `⇄ Servidor reasignado de ${fromName} → ${toName} (efectivo R${sessionView.currentRoundId + 1}).`
+        );
+        setReassignFromTile(null);
+      }
+    } finally {
+      setReassignSubmitting(false);
+    }
+  };
+
+  const handleQuickSelectOfferProduct = (tileIndex: number) => {
+    if (!isCaptain) return;
+    const prod = sessionView.products[tileIndex];
+    if (!prod || !prod.active) return;
+    const sellers = Array.from(
+      new Set(
+        prod.blocks
+          .map((b) => b.ownerCompanyId)
+          .filter((owner) => owner !== myCompanyId)
+      )
+    );
+    if (sellers.length === 0) return;
+    setOfferTileIndex(tileIndex);
+    setOfferSellerId(
+      sellers.includes(prod.founderCompanyId) ? prod.founderCompanyId : sellers[0]
+    );
+    setOfferPriceMc(String(Math.max(40, Math.round(prod.priceCents / 4 / 100))));
+    setActiveTab('MARKET');
+  };
+
+  const handleSubmitServerCodePurchase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isCaptain || serverCodeTargetTile === null || serverCodeSubmitting) return;
+    const cleaned = serverCodeInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (cleaned.length !== 4) {
+      setServerCodeError('El código debe tener exactamente 4 caracteres (letras mayúsculas y números).');
+      return;
+    }
+    setServerCodeSubmitting(true);
+    setServerCodeError(null);
+    try {
+      const ack = await emitAction('server.purchase.request', {
+        companyId: myCompanyId,
+        tileIndex: serverCodeTargetTile,
+        code: cleaned,
+      });
+      if (ack.ok) {
+        const prodName = sessionView.products[serverCodeTargetTile]?.name ?? `#${serverCodeTargetTile}`;
+        setFeedbackMsg(
+          `🔑 Servidor comprado en ${prodName} con código ${cleaned} (efectivo R${sessionView.currentRoundId + 1}).`
+        );
+        setServerCodeTargetTile(null);
+        setServerCodeInput('');
+        setServerCodeError(null);
+      } else {
+        setServerCodeError(ack.error || 'Código inválido o ya utilizado.');
+      }
+    } finally {
+      setServerCodeSubmitting(false);
+    }
+  };
+
+  const handleBankDilemmaDecision = async (decision: BankInvoiceDecision) => {
+    if (
+      !isCaptain ||
+      !activeBankDilemma ||
+      activeBankDilemma.status !== 'PENDING' ||
+      bankDilemmaSubmitting
+    ) {
+      return;
+    }
+    setBankDilemmaSubmitting(true);
+    try {
+      const ack = await emitAction<{
+        dilemma: PublicBankInvoiceDilemma;
+        caught: boolean;
+      }>('bank.dilemma.decide', {
+        companyId: myCompanyId,
+        dilemmaId: activeBankDilemma.id,
+        decision,
+      });
+      if (ack.ok && ack.data) {
+        setResolvedBankDilemma(ack.data.dilemma);
+        if (ack.data.dilemma.status === 'PAID_ETHICAL') {
+          setFeedbackMsg(
+            `🏦 Factura pagada transparentemente (${formatMC(ack.data.dilemma.paidAmountCents)}).`
+          );
+        } else if (ack.data.dilemma.status === 'EVADED_CAUGHT') {
+          setFeedbackMsg(
+            `🚨 ¡Evasión detectada en Bank! Sanción doble: ${formatMC(ack.data.dilemma.paidAmountCents)}.`
+          );
+        } else {
+          setFeedbackMsg('🕶 Factura omitida sin detección bancaria (0 MC).');
+        }
+      }
+    } finally {
+      setBankDilemmaSubmitting(false);
+    }
+  };
+
+  const handleSubmitProductQuizAnswer = async (selectedOptionIndex: number) => {
+    if (!isCaptain || !activeQuiz || activeQuiz.status !== 'PENDING' || quizSubmitting) return;
+    setQuizSubmitting(true);
+    try {
+      const ack = await emitAction<{
+        correct: boolean;
+        challenge: PublicServerQuizChallenge;
+      }>('product.quiz.answer', {
+        companyId: myCompanyId,
+        challengeId: activeQuiz.id,
+        selectedOptionIndex,
+      });
+      if (ack.ok && ack.data) {
+        setProductCodeInput('');
+        setProductCodeError(null);
+        setActiveQuiz(ack.data.challenge);
+        if (ack.data.correct) {
+          setFeedbackMsg(
+            `🧠 ¡Correcto! Ahora ingresa el código físico de 3 caracteres para activar ${ack.data.challenge.productName}.`
+          );
+        } else {
+          setFeedbackMsg(
+            `❌ Respuesta incorrecta en ${ack.data.challenge.productName}: no adquiriste la casilla en esta ronda.`
+          );
+        }
+      }
+    } finally {
+      setQuizSubmitting(false);
+    }
+  };
+
+  const handleActivateWonProductCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (
+      !isCaptain ||
+      !activeQuiz ||
+      activeQuiz.status !== 'WON_AWAITING_CODE' ||
+      productCodeSubmitting
+    ) {
+      return;
+    }
+    const cleaned = productCodeInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (cleaned.length !== 3) {
+      setProductCodeError('El código debe tener exactamente 3 caracteres (letras mayúsculas y números).');
+      return;
+    }
+    setProductCodeSubmitting(true);
+    setProductCodeError(null);
+    try {
+      const ack = await emitAction<{
+        challenge: PublicServerQuizChallenge;
+      }>('product.quiz.activate', {
+        companyId: myCompanyId,
+        challengeId: activeQuiz.id,
+        code: cleaned,
+      });
+      if (ack.ok && ack.data) {
+        setActiveQuiz(ack.data.challenge);
+        setProductCodeInput('');
+        setProductCodeError(null);
+        setFeedbackMsg(
+          `🔑 ¡${ack.data.challenge.productName} activado con código ${cleaned}! (0 MC, efectivo R${sessionView.currentRoundId + 1}).`
+        );
+      } else {
+        setProductCodeError(ack.error || 'Código inválido o ya utilizado.');
+      }
+    } finally {
+      setProductCodeSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      data-testid="play-screen"
+      className="mx-auto flex h-[100dvh] max-h-[100dvh] w-full max-w-md flex-col overflow-hidden bg-[#040814] text-slate-100"
+    >
+      {/* Offline Reconnection Banner */}
+      {!connected && (
+        <div
+          data-testid="offline-banner"
+          className="shrink-0 bg-rose-600 px-3 py-1 text-center text-[10px] font-extrabold text-white"
+        >
+          ⚠ Sin conexión. Reconectando automáticamente...
+        </div>
+      )}
+
+      {/* ZONE 1: COMPACT STICKY HEADER + 4 KPIs */}
+      <header
+        style={{ borderBottomColor: company.color }}
+        className="shrink-0 border-b-2 bg-slate-950/95 px-3 py-2"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <CompanyLogo companyId={myCompanyId} size="sm" />
+            <div className="min-w-0 leading-tight">
+              <div className="flex items-center gap-1.5">
+                <span
+                  data-testid="play-company-name"
+                  className="text-sm font-black text-white truncate"
+                >
+                  {company.name}
+                </span>
+                <span
+                  style={{ backgroundColor: company.color, color: '#020617' }}
+                  className="rounded px-1 py-[1px] text-[8px] font-black shrink-0"
+                >
+                  {company.badge}
+                </span>
+              </div>
+              <div className="text-[10px] text-slate-400 truncate">
+                {myParticipant?.name || 'Participante'} •{' '}
+                {isCaptain ? (
+                  <strong data-testid="play-captain-badge" className="text-amber-300">
+                    ★ Control Activo
+                  </strong>
+                ) : (
+                  <strong data-testid="play-spectator-badge" className="text-sky-300">
+                    👁 Espectador (Solo Ver)
+                  </strong>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <div className="rounded-lg border border-slate-800 bg-slate-900 px-1.5 py-0.5 text-right leading-tight">
+              <div className="text-[8px] font-bold uppercase text-slate-400">
+                R{sessionView.currentRoundId} • {sessionView.phase}
+              </div>
+              <div
+                data-testid="play-timer"
+                className="font-mono-num text-xs font-black text-amber-400"
+              >
+                {remainingSeconds !== null
+                  ? `${Math.floor(remainingSeconds / 60)}:${String(remainingSeconds % 60).padStart(2, '0')}`
+                  : '—'}
+              </div>
+            </div>
+            <div
+              className="rounded-lg border border-emerald-500/50 bg-emerald-950/40 px-1.5 py-0.5 text-right leading-tight"
+              title="Tiempo total restante de partida (1h 30m)"
+            >
+              <div className="text-[8px] font-bold uppercase text-emerald-300">
+                Total
+              </div>
+              <div
+                data-testid="play-game-timer"
+                className="font-mono-num text-xs font-black text-emerald-400"
+              >
+                {formatGameCountdown(gameRemainingSeconds)}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowRulesModal(true)}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-black text-slate-200"
+              title="Guía rápida de reglas"
+            >
+              ?
+            </button>
+          </div>
+        </div>
+
+        {/* Compact 4 KPI Strip */}
+        <div className="mt-1.5 grid grid-cols-4 gap-1 text-center font-mono-num">
+          <div className="rounded-lg border border-slate-800 bg-slate-900/90 py-1 px-1">
+            <div className="text-[8px] font-sans text-slate-400 leading-none">Efectivo</div>
+            <div
+              data-testid="play-cash"
+              className="mt-0.5 text-[11px] font-black text-emerald-400 leading-none"
+            >
+              {formatMC(availableCash, false)}
+            </div>
+          </div>
+          <div className="rounded-lg border border-slate-800 bg-slate-900/90 py-1 px-1">
+            <div className="text-[8px] font-sans text-slate-400 leading-none">Patrimonio</div>
+            <div
+              data-testid="play-networth"
+              className="mt-0.5 text-[11px] font-black text-white leading-none"
+            >
+              {formatMC(myRanking?.netWorthCents ?? myTeam.cashCents, false)}
+            </div>
+          </div>
+          <div className="rounded-lg border border-slate-800 bg-slate-900/90 py-1 px-1">
+            <div className="text-[8px] font-sans text-slate-400 leading-none">Puesto / Blq</div>
+            <div className="mt-0.5 text-[11px] font-black text-cyan-300 leading-none">
+              #{myRanking?.rank ?? 1} · {myRanking?.shareBlocksCount ?? 0}b
+            </div>
+          </div>
+          <div className="rounded-lg border border-slate-800 bg-slate-900/90 py-1 px-1">
+            <div className="text-[8px] font-sans text-slate-400 leading-none">Casilla</div>
+            <div
+              data-testid="play-position"
+              className="mt-0.5 text-[11px] font-black text-amber-300 leading-none"
+            >
+              #{myTeam.position}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* ZONE 2: ZOOMED TABLE VIEW CENTERED ON PLAYER'S TOKEN */}
+      <ZoomedMobileBoard
+        view={sessionView}
+        myCompanyId={myCompanyId}
+        onOpenFullBoard={() => setShowFullBoardModal(true)}
+        onSelectActiveProduct={
+          isCaptain
+            ? (tileIdx) => {
+                handleQuickSelectOfferProduct(tileIdx);
+              }
+            : undefined
+        }
+      />
+
+      {/* ZONE 3: COMPACT ALERT / SPECTATOR / INCOMING OFFER / MORA STRIP */}
+      {(isSpectator ||
+        lastError ||
+        feedbackMsg ||
+        myTeam.inDefault ||
+        (incomingOffers.length > 0 && activeTab !== 'MARKET')) && (
+        <div className="shrink-0 space-y-1 px-2.5 pt-1.5">
+          {isSpectator && (
+            <div
+              data-testid="play-spectator-banner"
+              className="flex items-center justify-between gap-2 rounded-lg border border-sky-400/50 bg-sky-950/65 px-2.5 py-1 text-[10px] font-bold text-sky-200"
+            >
+              <span className="truncate">
+                👁 Modo Espectador (solo lectura) — Opera:{' '}
+                <strong className="text-white">{teamCaptainName ?? 'Capitán'}</strong>
+              </span>
+              <span className="shrink-0 rounded bg-sky-500/25 px-1.5 py-[1px] text-[8px] font-black text-sky-300">
+                SOLO VER
+              </span>
+            </div>
+          )}
+          {(lastError || feedbackMsg) && (
+            <div className="flex items-center justify-between rounded-lg border border-cyan-500/40 bg-slate-900 px-2.5 py-1 text-[11px]">
+              <span className={lastError ? 'text-rose-400 font-bold truncate' : 'text-emerald-300 font-bold truncate'}>
+                {lastError || feedbackMsg}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setLastError(null);
+                  setFeedbackMsg(null);
+                }}
+                className="ml-2 text-slate-400"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
+          {myTeam.inDefault && (
+            <button
+              type="button"
+              data-testid="play-default-warning"
+              onClick={() => setActiveTab('BANK')}
+              className="flex w-full items-center justify-between rounded-lg border border-rose-500/60 bg-rose-950/60 px-2.5 py-1 text-[10px] font-bold text-rose-200"
+            >
+              <span>⚠ OBLIGACIÓN EN MORA — Compras bloqueadas</span>
+              <span className="underline text-amber-300">Saldar →</span>
+            </button>
+          )}
+
+          {incomingOffers.length > 0 && activeTab !== 'MARKET' && (
+            <button
+              type="button"
+              data-testid="play-offer-alert-pill"
+              onClick={() => setActiveTab('MARKET')}
+              className="flex w-full items-center justify-between rounded-lg border border-amber-400/60 bg-amber-950/40 px-2.5 py-1 text-[10px] font-bold text-amber-200"
+            >
+              <span>📩 Tienes {incomingOffers.length} oferta(s) de 25% pendiente</span>
+              <span className="underline text-amber-300">Responder →</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* ZONE 4: ZERO-SCROLL MAIN TAB WORKSPACE */}
+      <main className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2">
+        {/* TAB 1: TURNO (Roll, Move/Settle, Quick Invest & Landed Product Activation) */}
+        {activeTab === 'TURN' && (
+          <div className="flex h-full flex-col gap-2">
+            {sessionView.phase === 'LOBBY' && (
+              <section className="glass-card flex flex-1 flex-col items-center justify-center p-4 text-center">
+                <CompanyLogo companyId={myCompanyId} size="lg" />
+                <div className="font-display mt-2 text-sm font-black text-cyan-300">
+                  LISTO EN SALA DE ESPERA
+                </div>
+                <p className="mt-1 text-xs text-slate-300">
+                  {sessionView.participants.length} / {COMPANY_IDS.length} corporaciones conectadas.
+                  Espera a que Dirección inicie la Ronda 1.
+                </p>
+              </section>
+            )}
+
+            {(sessionView.phase === 'ROLL' || sessionView.phase === 'MOVE_SETTLE') && (
+              <section
+                data-testid={sessionView.phase === 'ROLL' ? 'play-roll-section' : 'play-move-settle-section'}
+                className={`glass-card flex flex-1 flex-col justify-between gap-2 p-3 text-xs ${
+                  sessionView.phase === 'ROLL'
+                    ? 'border-2 border-amber-400/60 text-center'
+                    : 'border border-cyan-500/40'
+                }`}
+              >
+                {sessionView.phase === 'ROLL' ? (
+                  <div>
+                    <div className="font-display text-xs font-black text-amber-300">
+                      FASE DE LANZAMIENTO SIMULTÁNEO
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-300">
+                      Estás en <strong>#{myTeam.position} ({landedTile?.name})</strong>
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between font-bold">
+                    <span className="text-cyan-300">
+                      Resultado Ronda {sessionView.currentRoundId}
+                    </span>
+                    {myRevealedRoll && (
+                      <span
+                        data-testid="play-roll-result"
+                        className="font-mono-num text-sm font-black text-white"
+                      >
+                        🎲 {myRevealedRoll.die1} + {myRevealedRoll.die2} = {myRevealedRoll.total}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Live 3D Tumbling Dice Stage (stays mounted seamlessly across ROLL -> MOVE_SETTLE) */}
+                <MobileDiceStage
+                  status={effectiveDiceStatus}
+                  die1={effectiveDie1}
+                  die2={effectiveDie2}
+                  spinCount={diceAnim.spinCount}
+                  accentColor={company.color}
+                  compact={sessionView.phase === 'MOVE_SETTLE'}
+                />
+
+                {sessionView.phase === 'ROLL' ? (
+                  <button
+                    type="button"
+                    data-testid="play-roll-btn"
+                    disabled={
+                      !connected ||
+                      sessionView.paused ||
+                      hasRolledThisRound ||
+                      !isCaptain ||
+                      effectiveDiceStatus === 'ROLLING'
+                    }
+                    onClick={handleRollDice}
+                    className="btn-primary w-full py-3.5 text-sm font-black tracking-wide"
+                  >
+                    {effectiveDiceStatus === 'ROLLING'
+                      ? '🎲 LANZANDO DADOS...'
+                      : hasRolledThisRound
+                        ? `✓ DADOS LANZADOS (${rolledCount}/${COMPANY_IDS.length})`
+                        : isSpectator
+                          ? `👁 SOLO LECTURA — LANZA ${teamCaptainName ?? 'OPERADOR'}`
+                          : '🎲 LANZAR DADOS (2D6)'}
+                  </button>
+                ) : (
+                  <div className="space-y-1.5 min-h-0">
+                    {myRevealedRoll && (
+                      <div className="rounded-lg bg-slate-900/90 px-2.5 py-1.5 text-[11px] text-slate-200">
+                        Avance: #{myRevealedRoll.fromPosition} →{' '}
+                        <strong className="text-amber-300">
+                          #{myRevealedRoll.toPosition} ({landedTile?.name})
+                        </strong>
+                        {myRevealedRoll.crossedStart && (
+                          <span className="ml-1.5 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                            +{formatMC(sessionView.rules.lapBonusCents)} START
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {myTransfersThisRound.length > 0 ? (
+                      <div className="space-y-1 max-h-20 overflow-y-auto">
+                        {myTransfersThisRound.map((tr, i) => (
+                          <div
+                            key={i}
+                            className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-[10px] text-slate-300"
+                          >
+                            • {tr.description}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-center text-[10px] text-slate-400">
+                        Sin cobros ni cargos directos en esta liquidación.
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {sessionView.phase === 'ROUND_CLOSE' && (
+              <section className="glass-card flex flex-1 flex-col justify-center p-3.5 text-xs space-y-2">
+                {myRevealedRoll ? (
+                  <>
+                    <div className="flex items-center justify-between font-bold">
+                      <span className="text-cyan-300">
+                        Cierre Ronda {sessionView.currentRoundId}
+                      </span>
+                      <span
+                        data-testid="play-roll-result"
+                        className="font-mono-num text-base font-black text-white"
+                      >
+                        🎲 {myRevealedRoll.die1} + {myRevealedRoll.die2} = {myRevealedRoll.total}
+                      </span>
+                    </div>
+                    <div className="rounded-lg bg-slate-900/90 p-2 text-slate-200">
+                      Avance: #{myRevealedRoll.fromPosition} →{' '}
+                      <strong className="text-amber-300">
+                        #{myRevealedRoll.toPosition} ({landedTile?.name})
+                      </strong>
+                      {myRevealedRoll.crossedStart && (
+                        <span className="ml-1.5 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                          +{formatMC(sessionView.rules.lapBonusCents)} START
+                        </span>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-center font-semibold text-slate-300">
+                    Cierre de ronda — Posición actual #{myTeam.position} ({landedTile?.name})
+                  </div>
+                )}
+
+                {myTransfersThisRound.length > 0 ? (
+                  <div className="space-y-1 max-h-28 overflow-y-auto">
+                    {myTransfersThisRound.map((tr, i) => (
+                      <div
+                        key={i}
+                        className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-[11px] text-slate-300"
+                      >
+                        • {tr.description}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center text-[11px] text-slate-400">
+                    Sin cobros ni cargos directos en esta liquidación.
+                  </div>
+                )}
+              </section>
+            )}
+
+            {sessionView.phase === 'INVEST' && (
+              <div data-testid="play-invest-section" className="flex flex-1 flex-col gap-2">
+                {/* Pending 3-Char Physical Code Banner if team answered right and closed modal */}
+                {pendingProductCodeQuizzes.length > 0 && (
+                  <div className="space-y-1">
+                    {pendingProductCodeQuizzes.map((pq) => (
+                      <button
+                        key={pq.id}
+                        type="button"
+                        data-testid={`play-pending-product-code-btn-${pq.tileIndex}`}
+                        disabled={!isCaptain}
+                        onClick={() => {
+                          if (!isCaptain) return;
+                          setProductCodeInput('');
+                          setProductCodeError(null);
+                          setActiveQuiz(pq);
+                        }}
+                        className="flex w-full items-center justify-between gap-2 rounded-xl border-2 border-amber-400/75 bg-gradient-to-r from-amber-950/80 to-emerald-950/80 px-3 py-2 text-left text-xs shadow-lg disabled:opacity-70 disabled:cursor-not-allowed"
+                      >
+                        <div className="min-w-0 leading-tight">
+                          <div className="font-display text-[10px] font-black uppercase text-amber-300">
+                            🔑 Código de 3 cifras pendiente
+                          </div>
+                          <div className="font-extrabold text-white truncate">
+                            Activar #{pq.tileIndex} {pq.productName}
+                          </div>
+                        </div>
+                        <span className="rounded-lg bg-amber-400 px-2 py-1 text-[10px] font-black text-slate-950 shrink-0">
+                          {isCaptain ? 'Ingresar →' : 'Solo operador'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Primary Opportunity: Acquire Own Landed Product via Multiple-Choice Question + 3-Char Code (0 MC) */}
+                {hasLandedOwnInactive && landedProduct ? (
+                  (() => {
+                    const failedLandedThisRound = myRoundQuizzes.some(
+                      (q) => q.tileIndex === landedProduct.tileIndex && q.status === 'FAILED'
+                    );
+                    return (
+                      <section className="glass-card border-2 border-emerald-400/70 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-display text-[11px] font-black uppercase text-emerald-400">
+                            🧠 Adquirir Casilla Propia
+                          </span>
+                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+                            0 MC • Efectivo R{sessionView.currentRoundId + 1}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center justify-between gap-1 text-xs">
+                          <strong className="flex items-center gap-1.5 text-white min-w-0">
+                            <span
+                              style={{ borderColor: company.color }}
+                              className="shrink-0 rounded border bg-slate-950 px-1.5 py-[1px] font-mono-num text-[10px] font-black text-white"
+                            >
+                              P{getCompanyProductNumber(myCompanyId, landedProduct.tileIndex, sessionView.tiles) ?? 1}
+                            </span>
+                            <span className="truncate">
+                              #{landedProduct.tileIndex} {landedProduct.name}
+                            </span>
+                          </strong>
+                          <span className="font-mono-num text-emerald-300 font-bold shrink-0">
+                            Renta {formatMC(landedProduct.baseRentCents)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          data-testid="play-buy-product-btn"
+                          disabled={!connected || !isCaptain || failedLandedThisRound}
+                          onClick={() => handleStartProductQuiz(landedProduct.tileIndex)}
+                          className={`mt-2 w-full py-2 text-xs font-black ${
+                            failedLandedThisRound || isSpectator
+                              ? 'btn-secondary opacity-65'
+                              : 'btn-success'
+                          }`}
+                        >
+                          {failedLandedThisRound
+                            ? '✕ Pregunta fallada en esta ronda'
+                            : isSpectator
+                              ? '👁 Solo lectura — Adquiere el operador'
+                              : '🧠 Responder Pregunta para Adquirir (0 MC)'}
+                        </button>
+                      </section>
+                    );
+                  })()
+                ) : hasPityProductUnlocked ? (
+                  <section
+                    data-testid="play-pity-unlock-card"
+                    className="glass-card border-2 border-emerald-400/75 bg-gradient-to-br from-emerald-950/60 via-slate-900/95 to-slate-950 p-2.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-display text-[10px] font-black uppercase text-emerald-300">
+                        🎯 Garantía 3 Tiradas Desbloqueada
+                      </span>
+                      <span className="rounded bg-amber-400/20 px-1.5 py-0.5 font-mono-num text-[9px] font-black text-amber-300 shrink-0">
+                        {isSpectator ? 'Solo operador' : 'Elige 1 • 0 MC'}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[10px] leading-snug text-slate-300">
+                      Completaste {rollsWithoutOwn} tiradas sin caer en un producto propio.{' '}
+                      {isSpectator
+                        ? 'El operador puede elegir 1 producto disponible:'
+                        : 'Elige 1 producto disponible y responde su pregunta para adquirirlo:'}
+                    </p>
+                    <div className="mt-2 grid grid-cols-2 gap-1.5">
+                      {ownInactiveProducts.map((p) => (
+                        <button
+                          key={p.tileIndex}
+                          type="button"
+                          data-testid={`play-pity-acquire-${p.tileIndex}`}
+                          disabled={!connected || !isCaptain || failedRemotePityThisRound}
+                          onClick={() => handleStartProductQuiz(p.tileIndex)}
+                          className={`flex items-center justify-between gap-1 rounded-lg border px-2 py-1.5 text-left transition-all active:scale-[0.98] disabled:cursor-not-allowed ${
+                            failedRemotePityThisRound || isSpectator
+                              ? 'border-slate-700 bg-slate-900/60 text-slate-400 opacity-60'
+                              : 'border-emerald-400/60 bg-emerald-950/70 text-white hover:border-emerald-300'
+                          }`}
+                        >
+                          <div className="min-w-0 leading-tight">
+                            <div className="flex items-center gap-1 font-mono-num text-[9px] font-black text-emerald-300">
+                              <span
+                                style={{ borderColor: company.color }}
+                                className="rounded border bg-slate-950 px-1 py-[0.5px] text-[8px] text-white"
+                              >
+                                P{getCompanyProductNumber(myCompanyId, p.tileIndex, sessionView.tiles) ?? 1}
+                              </span>
+                              <span>#{p.tileIndex}</span>
+                            </div>
+                            <div className="truncate text-[10px] font-extrabold">{p.name}</div>
+                          </div>
+                          <span className="text-[11px] shrink-0">
+                            {failedRemotePityThisRound ? '✕' : isSpectator ? '👁' : '🧠'}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                    {failedRemotePityThisRound && (
+                      <div className="mt-1.5 text-center text-[10px] font-bold text-rose-300">
+                        Intento de garantía fallado en esta ronda (se reintenta en la siguiente).
+                      </div>
+                    )}
+                  </section>
+                ) : (
+                  <section className="glass-card border border-slate-700/80 p-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-display text-[10px] font-extrabold uppercase text-cyan-400">
+                        Fase de Inversión Activa
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {ownInactiveProducts.length > 0 && (
+                          <span
+                            data-testid="play-pity-progress-badge"
+                            className="rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 font-mono-num text-[9px] font-black text-amber-300"
+                            title="Tras 3 tiradas sin caer en un producto propio disponible se habilita elegir 1"
+                          >
+                            🎯 {rollsWithoutOwn}/{PRODUCT_PITY_ROLL_THRESHOLD}
+                          </span>
+                        )}
+                        {myRevealedRoll && (
+                          <span className="font-mono-num text-[10px] text-slate-300">
+                            🎲 {myRevealedRoll.total} → #{myTeam.position}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="mt-1 text-[11px] text-slate-300">
+                      Casilla actual: <strong className="text-white">#{myTeam.position} {landedTile?.name}</strong>
+                      {landedProduct && landedProduct.founderCompanyId === myCompanyId && landedProduct.active
+                        ? ' (Producto propio ya activo)'
+                        : ' — Usa Servidores, Bolsa 25% o Banca.'}
+                    </div>
+                    {canQuickOfferLanded && landedProduct && (
+                      <button
+                        type="button"
+                        data-testid="play-quick-offer-landed-btn"
+                        onClick={() => handleQuickSelectOfferProduct(landedProduct.tileIndex)}
+                        className="mt-2 flex w-full items-center justify-between rounded-lg border border-cyan-400/50 bg-cyan-950/60 px-2.5 py-1.5 text-[11px] font-extrabold text-cyan-200 hover:border-cyan-300"
+                      >
+                        <span>
+                          🤝 Ofertar 25% por #{landedProduct.tileIndex} {landedProduct.name}
+                        </span>
+                        <span>→</span>
+                      </button>
+                    )}
+                  </section>
+                )}
+
+                {/* Quick Server Purchase (1 per active own product, freely assignable up to 4/product) */}
+                <section className="glass-card flex-1 p-2.5 flex flex-col min-h-0">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-display text-[10px] font-extrabold uppercase text-cyan-400 truncate">
+                      🖥 Servidores • Cupo {teamCommittedServers}/{serverAllowanceMax}
+                    </span>
+                    <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300 shrink-0">
+                      {formatMC(sessionView.rules.serverPriceCents, false)} MC • +50%
+                    </span>
+                  </div>
+
+                  {ownActiveProducts.length === 0 ? (
+                    <div
+                      data-testid="play-no-products-hub"
+                      className="mt-2 flex flex-1 flex-col justify-between gap-2.5"
+                    >
+                      <div className="rounded-xl border border-slate-700/70 bg-gradient-to-br from-slate-900/95 via-[#0b1930] to-slate-950 p-2.5 text-center">
+                        <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-xl border border-cyan-400/40 bg-cyan-500/15 text-base shadow-inner shadow-cyan-500/20">
+                          🏗️
+                        </div>
+                        <div className="mt-1 text-xs font-extrabold text-white">
+                          Sin productos propios activos aún
+                        </div>
+                        <p className="mt-0.5 text-[10px] leading-snug text-slate-400">
+                          Aterriza en tus casillas para activarlos y desbloquear servidores:
+                        </p>
+                        <div className="mt-2 grid grid-cols-2 gap-1">
+                          {ownAllProducts.map((p) => {
+                            const pNum =
+                              getCompanyProductNumber(myCompanyId, p.tileIndex, sessionView.tiles) ?? 1;
+                            return (
+                              <div
+                                key={p.tileIndex}
+                                className="flex items-center justify-between gap-1 rounded-lg border border-slate-800 bg-slate-950/80 px-1.5 py-1 text-[10px]"
+                              >
+                                <span className="flex items-center gap-1 shrink-0">
+                                  <span
+                                    style={{ borderColor: company.color }}
+                                    className="rounded border bg-slate-900 px-1 font-mono-num text-[8px] font-black text-white"
+                                  >
+                                    P{pNum}
+                                  </span>
+                                  <span className="font-mono-num font-black text-cyan-300">
+                                    #{p.tileIndex}
+                                  </span>
+                                </span>
+                                <span className="truncate font-semibold text-slate-200">
+                                  {p.name}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          data-testid="play-empty-goto-market"
+                          onClick={() => setActiveTab('MARKET')}
+                          className="group relative flex flex-col justify-between overflow-hidden rounded-xl border border-cyan-400/45 bg-gradient-to-br from-cyan-950/90 via-sky-950/75 to-slate-950 p-2.5 text-left shadow-lg shadow-cyan-950/40 transition-all hover:border-cyan-300 active:scale-[0.98]"
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-cyan-400/40 bg-cyan-400/15 text-sm">
+                              🤝
+                            </span>
+                            <span className="rounded-full bg-cyan-500/20 px-1.5 py-0.5 font-mono-num text-[8px] font-black text-cyan-300">
+                              {negotiableActiveProducts.length} activos
+                            </span>
+                          </div>
+                          <div className="mt-2">
+                            <div className="font-display text-[11px] font-black text-white">
+                              Bolsa 25%
+                            </div>
+                            <div className="mt-0.5 text-[9px] leading-tight text-slate-300">
+                              Compra acciones de rivales
+                            </div>
+                          </div>
+                          <div className="mt-2 flex items-center justify-between text-[9px] font-extrabold text-cyan-300">
+                            <span>Explorar</span>
+                            <span className="transition-transform group-hover:translate-x-0.5">→</span>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="play-empty-goto-bank"
+                          onClick={() => setActiveTab('BANK')}
+                          className="group relative flex flex-col justify-between overflow-hidden rounded-xl border border-amber-400/45 bg-gradient-to-br from-amber-950/85 via-slate-900/90 to-slate-950 p-2.5 text-left shadow-lg shadow-amber-950/30 transition-all hover:border-amber-300 active:scale-[0.98]"
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-amber-400/40 bg-amber-400/15 text-sm">
+                              🏦
+                            </span>
+                            <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono-num text-[8px] font-black text-amber-300">
+                              10% • {sessionView.rules.loanTermRounds}R
+                            </span>
+                          </div>
+                          <div className="mt-2">
+                            <div className="font-display text-[11px] font-black text-white">
+                              Préstamos
+                            </div>
+                            <div className="mt-0.5 text-[9px] leading-tight text-slate-300">
+                              Liquidez en Banca
+                            </div>
+                          </div>
+                          <div className="mt-2 flex items-center justify-between text-[9px] font-extrabold text-amber-300">
+                            <span>{isSpectator ? 'Ver Banca' : 'Solicitar'}</span>
+                            <span className="transition-transform group-hover:translate-x-0.5">→</span>
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-1.5 space-y-1.5 overflow-y-auto">
+                      {ownActiveProducts.map((prod) => {
+                        const totalSrv = prod.servers + prod.pendingServersNextRound;
+                        const ownBlocks = prod.blocks.filter(
+                          (b) => b.ownerCompanyId === myCompanyId
+                        ).length;
+                        const atMax = totalSrv >= sessionView.rules.maxServersPerProduct;
+                        const hasAllowance = remainingServerSlots > 0;
+                        const canAfford = availableCash >= sessionView.rules.serverPriceCents;
+                        const canReassignFromHere =
+                          ownActiveProducts.length >= 2 && totalSrv > 0 && !myTeam.inDefault && isCaptain;
+                        return (
+                          <div
+                            key={prod.tileIndex}
+                            className="flex items-center justify-between gap-1.5 rounded-lg bg-slate-900/90 px-2.5 py-1.5 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1 font-bold text-white truncate">
+                                <span
+                                  style={{ borderColor: company.color }}
+                                  className="shrink-0 rounded border bg-slate-950 px-1 py-[0.5px] font-mono-num text-[9px] font-black text-white"
+                                >
+                                  P{getCompanyProductNumber(myCompanyId, prod.tileIndex, sessionView.tiles) ?? 1}
+                                </span>
+                                <span className="truncate">
+                                  #{prod.tileIndex} {prod.name} (🖥 {totalSrv}/{sessionView.rules.maxServersPerProduct})
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-slate-400">
+                                Renta: <strong className="text-emerald-300">{formatMC(Math.round(prod.baseRentCents * (1 + 0.5 * totalSrv)))}</strong> • Tus bloques: {ownBlocks * 25}%
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {canReassignFromHere && (
+                                <button
+                                  type="button"
+                                  data-testid={`play-reassign-server-${prod.tileIndex}`}
+                                  disabled={!connected}
+                                  onClick={() => setReassignFromTile(prod.tileIndex)}
+                                  className="btn-secondary text-[10px] py-1 px-2"
+                                  title="Reasignar servidor a otro producto propio"
+                                >
+                                  ⇄ Mover
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                data-testid={`play-buy-server-${prod.tileIndex}`}
+                                disabled={
+                                  !connected ||
+                                  !isCaptain ||
+                                  myTeam.inDefault ||
+                                  atMax ||
+                                  !hasAllowance ||
+                                  !canAfford
+                                }
+                                onClick={() => handleOpenServerCodeModal(prod.tileIndex)}
+                                className={`text-[11px] py-1 px-2 ${
+                                  isSpectator || (!hasAllowance && !atMax)
+                                    ? 'btn-secondary opacity-65'
+                                    : 'btn-primary'
+                                }`}
+                              >
+                                {isSpectator
+                                  ? '👁 Solo ver'
+                                  : atMax
+                                    ? `✓ Máx (${sessionView.rules.maxServersPerProduct})`
+                                    : !hasAllowance
+                                      ? `Cupo ${teamCommittedServers}/${serverAllowanceMax}`
+                                      : `🔑 +Srv (${formatMC(sessionView.rules.serverPriceCents, false)})`}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
+
+            {sessionView.phase === 'FINISHED' && (
+              <section className="glass-card flex flex-1 flex-col items-center justify-center p-4 text-center">
+                <div className="text-3xl">🏆</div>
+                <div className="font-display mt-1 text-base font-black text-amber-300">
+                  PARTIDA FINALIZADA
+                </div>
+                <div className="mt-1 text-xs text-slate-200">
+                  Puesto Final: <strong className="text-white">#{myRanking?.rank ?? 1}</strong> •{' '}
+                  Patrimonio:{' '}
+                  <strong className="font-mono-num text-emerald-400">
+                    {formatMC(myRanking?.netWorthCents ?? myTeam.cashCents)}
+                  </strong>
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: ACTIVOS (All 4 Own Products + Rival 25% Shareholdings) */}
+        {activeTab === 'ASSETS' && (
+          <div data-testid="play-assets-panel" className="space-y-2">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-display font-extrabold uppercase text-cyan-400">
+                Tus 4 Productos ({ownActiveProducts.length}/4 Activos)
+              </span>
+              <span className="text-[10px] text-emerald-300">
+                Cupo Srv: {teamCommittedServers}/{serverAllowanceMax} (1/producto • reasignables)
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-1.5">
+              {ownAllProducts.map((prod) => {
+                const totalSrv = prod.servers + prod.pendingServersNextRound;
+                const ownBlocks = prod.blocks.filter(
+                  (b) => b.ownerCompanyId === myCompanyId
+                ).length;
+                const atMax = totalSrv >= sessionView.rules.maxServersPerProduct;
+                const hasAllowance = remainingServerSlots > 0;
+                const canAfford = availableCash >= sessionView.rules.serverPriceCents;
+                const canReassignFromHere =
+                  prod.active &&
+                  ownActiveProducts.length >= 2 &&
+                  totalSrv > 0 &&
+                  !myTeam.inDefault &&
+                  isCaptain;
+                return (
+                  <div
+                    key={prod.tileIndex}
+                    className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs ${
+                      prod.active
+                        ? 'border-emerald-500/40 bg-slate-900/95'
+                        : 'border-slate-800 bg-slate-900/60'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          style={{ borderColor: company.color }}
+                          className="shrink-0 rounded border bg-slate-950 px-1.5 py-[1px] font-mono-num text-[9px] font-black text-white"
+                        >
+                          P{getCompanyProductNumber(myCompanyId, prod.tileIndex, sessionView.tiles) ?? 1}
+                        </span>
+                        <span className="font-mono-num text-[10px] font-bold text-cyan-300">
+                          #{prod.tileIndex}
+                        </span>
+                        <span className="font-extrabold text-white truncate">{prod.name}</span>
+                        <span
+                          className={`rounded px-1 py-[1px] text-[8px] font-black ${
+                            prod.active
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-slate-800 text-slate-400'
+                          }`}
+                        >
+                          {prod.active ? 'ACTIVO' : 'INACTIVO'}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 font-mono-num text-[10px] text-slate-400">
+                        Valor {formatMC(prod.priceCents)} • Renta{' '}
+                        <strong className="text-emerald-300">
+                          {formatMC(Math.round(prod.baseRentCents * (1 + 0.5 * totalSrv)))}
+                        </strong>
+                        {prod.active && ` • 🖥 ${totalSrv}/${sessionView.rules.maxServersPerProduct} • ${ownBlocks * 25}%`}
+                      </div>
+                    </div>
+
+                    {!prod.active &&
+                      (() => {
+                        const awaitingForProd = pendingProductCodeQuizzes.find(
+                          (pq) => pq.tileIndex === prod.tileIndex
+                        );
+                        if (awaitingForProd && sessionView.phase === 'INVEST') {
+                          return (
+                            <button
+                              type="button"
+                              disabled={!isCaptain}
+                              onClick={() => {
+                                if (!isCaptain) return;
+                                setProductCodeInput('');
+                                setProductCodeError(null);
+                                setActiveQuiz(awaitingForProd);
+                              }}
+                              className={`text-[10px] py-1 px-2 shrink-0 ${
+                                isCaptain ? 'btn-success' : 'btn-secondary opacity-60'
+                              }`}
+                            >
+                              {isCaptain ? '🔑 Código (3)' : '👁 Pendiente'}
+                            </button>
+                          );
+                        }
+                        if (hasPityProductUnlocked) {
+                          return (
+                            <button
+                              type="button"
+                              disabled={!connected || !isCaptain || failedRemotePityThisRound}
+                              onClick={() => handleStartProductQuiz(prod.tileIndex)}
+                              className={`text-[10px] py-1 px-2 shrink-0 ${
+                                failedRemotePityThisRound || isSpectator
+                                  ? 'btn-secondary opacity-60'
+                                  : 'btn-success'
+                              }`}
+                            >
+                              {failedRemotePityThisRound
+                                ? 'Fallado'
+                                : isSpectator
+                                  ? '👁 Solo ver'
+                                  : '🧠 Adquirir'}
+                            </button>
+                          );
+                        }
+                        return null;
+                      })()}
+
+                    {prod.active && sessionView.phase === 'INVEST' && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        {canReassignFromHere && (
+                          <button
+                            type="button"
+                            disabled={!connected}
+                            onClick={() => setReassignFromTile(prod.tileIndex)}
+                            className="btn-secondary text-[10px] py-1 px-1.5"
+                          >
+                            ⇄
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={
+                            !connected ||
+                            !isCaptain ||
+                            myTeam.inDefault ||
+                            atMax ||
+                            !hasAllowance ||
+                            !canAfford
+                          }
+                          onClick={() => handleOpenServerCodeModal(prod.tileIndex)}
+                          className={`text-[10px] py-1 px-2 ${
+                            isSpectator ? 'btn-secondary opacity-60' : 'btn-primary'
+                          }`}
+                        >
+                          {isSpectator
+                            ? 'Solo ver'
+                            : atMax
+                              ? 'Máx'
+                              : !hasAllowance
+                                ? 'Cupo'
+                                : '🔑 +Srv'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {rivalShareProducts.length > 0 && (
+              <div className="pt-1 border-t border-slate-800">
+                <div className="text-[10px] font-bold uppercase text-amber-300 mb-1">
+                  Participaciones 25% en Rivales
+                </div>
+                <div className="space-y-1">
+                  {rivalShareProducts.map((p) => {
+                    const cnt = p.blocks.filter((b) => b.ownerCompanyId === myCompanyId).length;
+                    return (
+                      <div
+                        key={p.tileIndex}
+                        className="flex items-center justify-between rounded-lg bg-slate-900/90 px-2.5 py-1.5 text-[11px]"
+                      >
+                        <span className="truncate font-bold text-slate-200">
+                          #{p.tileIndex} {p.name} ({COMPANIES[p.founderCompanyId].shortName})
+                        </span>
+                        <span className="font-mono-num font-black text-amber-300 shrink-0">
+                          {cnt * 25}%
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: BOLSA 25% (Incoming Offers & Send New Offer) */}
+        {activeTab === 'MARKET' && (
+          <div data-testid="play-market-panel" className="space-y-2.5">
+            {incomingOffers.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="font-display text-[10px] font-extrabold uppercase text-amber-400">
+                  Ofertas Recibidas ({incomingOffers.length})
+                </div>
+                {incomingOffers.map((off) => {
+                  const pName = sessionView.products[off.tileIndex]?.name ?? `#${off.tileIndex}`;
+                  return (
+                    <div
+                      key={off.id}
+                      data-testid={`play-incoming-offer-${off.id}`}
+                      className="rounded-xl border border-amber-400/50 bg-amber-950/30 p-2.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between font-bold text-white">
+                        <span>25% de {pName}</span>
+                        <span className="font-mono-num text-amber-300">
+                          {formatMC(off.priceCents)}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-300">
+                        De: {COMPANIES[off.buyerCompanyId].name} (Efectivo R{sessionView.currentRoundId + 1})
+                      </div>
+                      <div className="mt-2 grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          data-testid={`play-accept-offer-${off.id}`}
+                          disabled={!connected || !isCaptain || sessionView.phase !== 'INVEST'}
+                          onClick={async () => {
+                            if (!isCaptain) return;
+                            const ack = await emitAction('offer.respond', {
+                              offerId: off.id,
+                              actorCompanyId: myCompanyId,
+                              decision: 'ACCEPT',
+                            });
+                            if (ack.ok) {
+                              setFeedbackMsg('Oferta de 25% aceptada (efectivo próxima ronda).');
+                            }
+                          }}
+                          className="btn-success text-xs py-1.5"
+                        >
+                          ✓ Aceptar
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`play-reject-offer-${off.id}`}
+                          disabled={!connected || !isCaptain || sessionView.phase !== 'INVEST'}
+                          onClick={() => {
+                            if (!isCaptain) return;
+                            emitAction('offer.respond', {
+                              offerId: off.id,
+                              actorCompanyId: myCompanyId,
+                              decision: 'REJECT',
+                            });
+                          }}
+                          className="btn-danger text-xs py-1.5"
+                        >
+                          ✕ Rechazar
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <section className="glass-card p-3 text-xs space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-display text-[10px] font-extrabold uppercase text-cyan-400">
+                  Ofertar 25% en Productos Activos {sessionView.phase !== 'INVEST' ? '(Fase INVEST)' : ''}
+                </span>
+                <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 font-mono-num text-[9px] font-bold text-cyan-300">
+                  {negotiableActiveProducts.length} disp.
+                </span>
+              </div>
+
+              {negotiableActiveProducts.length > 0 ? (
+                <>
+                  {/* Quick Visual Picker of Active Rival Products */}
+                  <div className="flex gap-1.5 overflow-x-auto pb-1">
+                    {negotiableActiveProducts.map((p) => {
+                      const isPicked = p.tileIndex === offerTileIndex;
+                      const fc = COMPANIES[p.founderCompanyId];
+                      return (
+                        <button
+                          key={p.tileIndex}
+                          type="button"
+                          data-testid={`play-market-product-pill-${p.tileIndex}`}
+                          disabled={!isCaptain}
+                          onClick={() => handleQuickSelectOfferProduct(p.tileIndex)}
+                          style={{
+                            borderColor: isPicked ? fc.color : 'rgba(148,163,184,0.28)',
+                            backgroundColor: isPicked ? `${fc.color}24` : 'rgba(15,23,42,0.85)',
+                          }}
+                          className="flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-left transition-colors disabled:opacity-65 disabled:cursor-not-allowed"
+                        >
+                          <CompanyLogo companyId={p.founderCompanyId} size="xs" />
+                          <div className="leading-tight">
+                            <div className="text-[10px] font-extrabold text-white whitespace-nowrap">
+                              <span className="font-mono-num text-cyan-300">
+                                P{getCompanyProductNumber(p.founderCompanyId, p.tileIndex, sessionView.tiles) ?? 1}
+                              </span>{' '}
+                              #{p.tileIndex} {p.name}
+                            </div>
+                            <div className="font-mono-num text-[8px] text-slate-300">
+                              {fc.badge} • R:{formatMC(Math.round(p.baseRentCents * (1 + 0.5 * (p.servers + p.pendingServersNextRound))), false)} MC
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <select
+                      data-testid="play-offer-product-select"
+                      disabled={!isCaptain}
+                      value={offerTileIndex}
+                      onChange={(e) => {
+                        const idx = Number(e.target.value);
+                        handleQuickSelectOfferProduct(idx);
+                      }}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white disabled:opacity-55 disabled:cursor-not-allowed"
+                    >
+                      {negotiableActiveProducts.map((p) => (
+                        <option key={p.tileIndex} value={p.tileIndex}>
+                          #{p.tileIndex} {p.name} ({COMPANIES[p.founderCompanyId].shortName})
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <select
+                        data-testid="play-offer-seller-select"
+                        disabled={!isCaptain}
+                        value={offerSellerId}
+                        onChange={(e) => setOfferSellerId(e.target.value as CompanyId)}
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-white disabled:opacity-55 disabled:cursor-not-allowed"
+                      >
+                        {validOfferSellers.map((cid) => {
+                          const sellerBlocksCnt =
+                            selectedOfferProduct?.blocks.filter((b) => b.ownerCompanyId === cid)
+                              .length ?? 0;
+                          return (
+                            <option key={cid} value={cid}>
+                              Vende: {COMPANIES[cid].shortName} ({sellerBlocksCnt * 25}%)
+                            </option>
+                          );
+                        })}
+                      </select>
+
+                      <input
+                        data-testid="play-offer-price-input"
+                        type="number"
+                        min={1}
+                        disabled={!isCaptain}
+                        value={offerPriceMc}
+                        onChange={(e) => setOfferPriceMc(e.target.value)}
+                        placeholder="Precio MC"
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 font-mono-num text-xs text-white disabled:opacity-55 disabled:cursor-not-allowed"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="play-send-offer-btn"
+                    disabled={
+                      !connected ||
+                      !isCaptain ||
+                      myTeam.inDefault ||
+                      sessionView.phase !== 'INVEST' ||
+                      validOfferSellers.length === 0
+                    }
+                    onClick={async () => {
+                      if (!isCaptain) return;
+                      const ack = await emitAction('offer.create', {
+                        buyerCompanyId: myCompanyId,
+                        sellerCompanyId: offerSellerId,
+                        tileIndex: offerTileIndex,
+                        priceCents: toCents(Number(offerPriceMc)),
+                      });
+                      if (ack.ok) {
+                        setFeedbackMsg(
+                          `Oferta privada de 25% enviada a ${COMPANIES[offerSellerId].shortName}.`
+                        );
+                      }
+                    }}
+                    className="btn-primary w-full py-2 text-xs"
+                  >
+                    {isSpectator
+                      ? '👁 Modo Espectador (Solo Ver)'
+                      : `Enviar Oferta (${offerPriceMc} MC por 25%)`}
+                  </button>
+                </>
+              ) : (
+                <div className="text-[11px] italic text-slate-400">
+                  Aún no hay productos activos de otras empresas disponibles para ofertar el 25%.
+                </div>
+              )}
+            </section>
+
+            {mySentOffers.length > 0 && (
+              <section className="glass-card p-2.5 text-xs space-y-1.5">
+                <div className="font-display text-[10px] font-extrabold uppercase text-slate-400">
+                  Mis Ofertas Enviadas ({mySentOffers.length})
+                </div>
+                <div className="space-y-1">
+                  {mySentOffers.map((off) => {
+                    const pName = sessionView.products[off.tileIndex]?.name ?? `#${off.tileIndex}`;
+                    return (
+                      <div
+                        key={off.id}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-slate-900/90 px-2 py-1.5 text-[11px]"
+                      >
+                        <span className="truncate text-slate-200">
+                          25% {pName} ({COMPANIES[off.sellerCompanyId].badge}) ·{' '}
+                          <strong className="font-mono-num text-white">
+                            {formatMC(off.priceCents, false)} MC
+                          </strong>
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[9px] font-black shrink-0 ${
+                            off.status === 'ACCEPTED'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : off.status === 'REJECTED'
+                                ? 'bg-rose-500/20 text-rose-300'
+                                : off.status === 'PENDING'
+                                  ? 'bg-amber-500/20 text-amber-300'
+                                  : 'bg-slate-800 text-slate-400'
+                          }`}
+                        >
+                          {off.status === 'ACCEPTED'
+                            ? '✓ ACEPTADA'
+                            : off.status === 'REJECTED'
+                              ? '✕ RECHAZADA'
+                              : off.status === 'PENDING'
+                                ? '⏳ PENDIENTE'
+                                : off.status}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+
+        {/* TAB 4: BANCA (Debts, Loans, Repayment) */}
+        {activeTab === 'BANK' && (
+          <div data-testid="play-bank-panel" className="space-y-2.5">
+            {myOpenDebts.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="font-display text-[10px] font-extrabold uppercase text-rose-400">
+                  Obligaciones en Mora ({myOpenDebts.length})
+                </div>
+                {myOpenDebts.map((rec) => (
+                  <div
+                    key={rec.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/50 bg-rose-950/40 p-2.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-rose-200 truncate">
+                        A {rec.beneficiaryId}: {formatMC(rec.remainingAmountCents)}
+                      </div>
+                      <div className="text-[10px] text-rose-300 truncate">{rec.description}</div>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid={`play-pay-receivable-${rec.id}`}
+                      disabled={!connected || !isCaptain || availableCash <= 0 || sessionView.phase !== 'INVEST'}
+                      onClick={async () => {
+                        if (!isCaptain) return;
+                        const ack = await emitAction('receivable.pay', {
+                          companyId: myCompanyId,
+                          receivableId: rec.id,
+                        });
+                        if (ack.ok) {
+                          setFeedbackMsg('Abono a obligación en mora registrado.');
+                        }
+                      }}
+                      className="btn-success text-[11px] py-1.5 px-2.5 shrink-0"
+                    >
+                      Saldar
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <section className="glass-card p-3 text-xs space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-display text-[10px] font-extrabold uppercase text-cyan-400">
+                  Solicitar Préstamo Bancario
+                </span>
+                <span className="text-[10px] text-slate-400">
+                  10% • {sessionView.rules.loanTermRounds} rondas
+                </span>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1">
+                {['100', '200', '300', '500'].map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    disabled={!isCaptain}
+                    onClick={() => setLoanPrincipalMc(amt)}
+                    className={`rounded-lg border py-1 font-mono-num text-[11px] font-bold disabled:opacity-55 disabled:cursor-not-allowed ${
+                      loanPrincipalMc === amt
+                        ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                        : 'border-slate-700 bg-slate-900 text-slate-300'
+                    }`}
+                  >
+                    {amt} MC
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  data-testid="play-loan-amount-input"
+                  type="number"
+                  min={100}
+                  max={500}
+                  step={50}
+                  disabled={!isCaptain}
+                  value={loanPrincipalMc}
+                  onChange={(e) => setLoanPrincipalMc(e.target.value)}
+                  className="w-24 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 font-mono-num text-xs text-white disabled:opacity-55 disabled:cursor-not-allowed"
+                />
+                <button
+                  type="button"
+                  data-testid="play-request-loan-btn"
+                  disabled={!connected || !isCaptain || sessionView.phase !== 'INVEST'}
+                  onClick={async () => {
+                    if (!isCaptain) return;
+                    const ack = await emitAction('loan.request', {
+                      companyId: myCompanyId,
+                      principalCents: toCents(Number(loanPrincipalMc)),
+                    });
+                    if (ack.ok) {
+                      setFeedbackMsg('Solicitud de préstamo enviada a la Banca (/bank).');
+                    }
+                  }}
+                  className="btn-primary flex-1 py-2 text-xs"
+                >
+                  {isSpectator
+                    ? '👁 Modo Espectador (Solo Ver)'
+                    : `Pedir ${loanPrincipalMc} MC (Dev. ${Math.round(Number(loanPrincipalMc) * 1.1)})`}
+                </button>
+              </div>
+            </section>
+
+            {pendingLoans.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[10px] font-bold uppercase text-amber-300">
+                  Solicitudes en Revisión ({pendingLoans.length})
+                </div>
+                {pendingLoans.map((ln) => (
+                  <div
+                    key={ln.id}
+                    className="flex items-center justify-between rounded-xl border border-amber-400/40 bg-amber-950/30 px-2.5 py-1.5 text-xs"
+                  >
+                    <span className="text-amber-100">
+                      ⏳ Solicitud de <strong>{formatMC(ln.principalCents)}</strong> (R{ln.roundRequested})
+                    </span>
+                    <span className="text-[10px] font-bold text-amber-300">En Banca...</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {activeLoans.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-bold uppercase text-slate-400">
+                  Préstamos Activos ({activeLoans.length})
+                </div>
+                {activeLoans.map((ln) => (
+                  <div
+                    key={ln.id}
+                    className="flex items-center justify-between rounded-xl bg-slate-900/90 px-2.5 py-2 text-xs"
+                  >
+                    <span>
+                      Saldo: <strong>{formatMC(ln.remainingDueCents)}</strong> (Vence R{ln.dueRound})
+                    </span>
+                    <button
+                      type="button"
+                      data-testid={`play-repay-loan-${ln.id}`}
+                      disabled={
+                        !connected ||
+                        !isCaptain ||
+                        sessionView.phase !== 'INVEST' ||
+                        availableCash < ln.remainingDueCents
+                      }
+                      onClick={() => {
+                        if (!isCaptain) return;
+                        emitAction('loan.repay', {
+                          companyId: myCompanyId,
+                          loanId: ln.id,
+                        });
+                      }}
+                      className="btn-secondary text-[10px] py-1 px-2"
+                    >
+                      Amortizar
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {rejectedLoans.length > 0 && (
+              <div data-testid="play-rejected-loans-list" className="space-y-1">
+                <div className="text-[10px] font-bold uppercase text-rose-400">
+                  Solicitudes Rechazadas ({rejectedLoans.length})
+                </div>
+                {rejectedLoans.slice(0, 3).map((ln) => (
+                  <div
+                    key={ln.id}
+                    className="rounded-xl border border-rose-500/45 bg-rose-950/40 px-2.5 py-1.5 text-[11px]"
+                  >
+                    <div className="flex items-center justify-between font-bold text-rose-200">
+                      <span>🚫 Préstamo {formatMC(ln.principalCents)} rechazado</span>
+                      <span className="font-mono-num text-[9px] text-rose-300">
+                        R{ln.roundRequested}
+                      </span>
+                    </div>
+                    {ln.reason && (
+                      <div className="mt-0.5 text-[10px] text-rose-300">{ln.reason}</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* ZONE 5: FIXED BOTTOM NAVIGATION DOCK (ALL OPTIONS 1-TAP, ZERO PAGE SCROLL) */}
+      <nav
+        data-testid="play-bottom-nav"
+        className="shrink-0 grid grid-cols-4 border-t border-slate-800 bg-slate-950/95 px-1.5 py-1.5 gap-1"
+      >
+        {(
+          [
+            {
+              id: 'TURN' as const,
+              icon: '🎯',
+              label: 'Turno',
+              badge:
+                isCaptain &&
+                ((sessionView.phase === 'ROLL' && !hasRolledThisRound) ||
+                  canBuyLandedProduct ||
+                  (isPityProductUnlocked && !failedRemotePityThisRound))
+                  ? '!'
+                  : null,
+              badgeColor: 'bg-amber-400 text-slate-950',
+            },
+            {
+              id: 'ASSETS' as const,
+              icon: '🏢',
+              label: 'Activos',
+              badge: `${ownActiveProducts.length}/4`,
+              badgeColor: 'bg-slate-800 text-cyan-300',
+            },
+            {
+              id: 'MARKET' as const,
+              icon: '🤝',
+              label: 'Bolsa 25%',
+              badge: incomingOffers.length > 0 ? String(incomingOffers.length) : null,
+              badgeColor: 'bg-amber-400 text-slate-950',
+            },
+            {
+              id: 'BANK' as const,
+              icon: '🏦',
+              label: 'Banca',
+              badge: myOpenDebts.length > 0 ? String(myOpenDebts.length) : null,
+              badgeColor: 'bg-rose-500 text-white',
+            },
+          ] as const
+        ).map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              data-testid={`play-tab-${tab.id.toLowerCase()}`}
+              onClick={() => setActiveTab(tab.id)}
+              className={`relative flex flex-col items-center justify-center rounded-xl py-1.5 transition-all ${
+                isActive
+                  ? 'bg-cyan-500/20 border border-cyan-400/60 text-cyan-300'
+                  : 'border border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span className="text-sm leading-none">{tab.icon}</span>
+              <span className="mt-0.5 text-[10px] font-extrabold leading-none">{tab.label}</span>
+              {tab.badge && (
+                <span
+                  className={`absolute right-1.5 top-0.5 rounded-full px-1 py-[1px] font-mono-num text-[8px] font-black leading-none ${tab.badgeColor}`}
+                >
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* FULL 52-TILE BOARD MODAL OVERLAY (100% FIT, ZERO HORIZONTAL OR VERTICAL SCROLL) */}
+      {showFullBoardModal && (
+        <MobileFullBoard
+          view={sessionView}
+          myCompanyId={myCompanyId}
+          initialTileIndex={myTeam.position}
+          onClose={() => setShowFullBoardModal(false)}
+          onSelectActiveProduct={
+            isCaptain
+              ? (idx) => {
+                  setShowFullBoardModal(false);
+                  handleQuickSelectOfferProduct(idx);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {/* MULTIPLE-CHOICE PRODUCT ACQUISITION QUIZ MODAL (0 MC, ZERO PAGE SCROLL) */}
+      {activeQuiz && (
+        <div
+          data-testid="play-product-quiz-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-3 backdrop-blur-md"
+        >
+          <div className="glass-panel w-full max-w-md rounded-2xl border-2 border-emerald-400/55 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <CompanyLogo companyId={myCompanyId} size="sm" />
+                <div className="min-w-0 leading-tight">
+                  <div className="font-display text-[11px] font-black uppercase text-emerald-400">
+                    🧠 Adquirir Casilla (0 MC)
+                  </div>
+                  <div className="text-xs font-extrabold text-white truncate">
+                    P{getCompanyProductNumber(myCompanyId, activeQuiz.tileIndex, sessionView.tiles) ?? 1} • #{activeQuiz.tileIndex} {activeQuiz.productName}
+                  </div>
+                </div>
+              </div>
+              {activeQuiz.status !== 'PENDING' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveQuiz(null)}
+                  className="text-slate-400 hover:text-white text-sm font-bold"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-slate-700/80 bg-slate-900/95 p-3 text-xs font-bold leading-snug text-white">
+              {activeQuiz.question}
+            </div>
+
+            {activeQuiz.status === 'PENDING' ? (
+              <div className="space-y-1.5">
+                {activeQuiz.options.map((opt, idx) => {
+                  const letter = ['A', 'B', 'C', 'D'][idx];
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      data-testid={`play-quiz-option-${idx}`}
+                      disabled={quizSubmitting || !connected}
+                      onClick={() => handleSubmitProductQuizAnswer(idx)}
+                      className="flex w-full items-start gap-2 rounded-xl border border-slate-700 bg-slate-900/80 px-3 py-2.5 text-left text-xs text-slate-100 transition-all hover:border-emerald-400 hover:bg-emerald-950/40 active:scale-[0.99]"
+                    >
+                      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 font-mono-num text-[10px] font-black text-emerald-300 border border-emerald-400/50">
+                        {letter}
+                      </span>
+                      <span className="leading-snug font-semibold">{opt}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : activeQuiz.status === 'WON_AWAITING_CODE' ? (
+              <form onSubmit={handleActivateWonProductCode} className="space-y-2.5">
+                <div
+                  data-testid="play-quiz-result-banner"
+                  className="rounded-xl border-2 border-emerald-400 bg-emerald-950/60 p-2.5 text-center text-emerald-200"
+                >
+                  <div className="font-display text-xs font-black">
+                    ✅ ¡RESPUESTA CORRECTA!
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-semibold">
+                    Aprobaste {activeQuiz.productName}. Ingresa el código físico de 3 cifras para activarlo (0 MC).
+                  </div>
+                </div>
+
+                {activeQuiz.explanation && (
+                  <div className="rounded-lg border border-slate-700 bg-slate-900/90 p-2 text-[10px] text-slate-300">
+                    <strong className="text-cyan-300">Dato clave:</strong> {activeQuiz.explanation}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                    🔑 Código Físico de 3 Caracteres (MAYÚSCULAS + Números)
+                  </label>
+                  <input
+                    data-testid="play-product-code-input"
+                    type="text"
+                    inputMode="text"
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    maxLength={3}
+                    value={productCodeInput}
+                    onChange={(e) => {
+                      const next = e.target.value
+                        .toUpperCase()
+                        .replace(/[^A-Z0-9]/g, '')
+                        .slice(0, 3);
+                      setProductCodeInput(next);
+                      setProductCodeError(null);
+                    }}
+                    placeholder="EJ. 6VD"
+                    className="mt-1 w-full rounded-xl border-2 border-amber-400/60 bg-slate-950 px-3 py-2.5 text-center font-mono-num text-2xl font-black tracking-[0.55em] text-white uppercase placeholder:tracking-[0.2em] placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
+                    required
+                  />
+                </div>
+
+                {productCodeError && (
+                  <div
+                    data-testid="play-product-code-error"
+                    className="rounded-lg border border-rose-500/60 bg-rose-950/60 px-2.5 py-1.5 text-[11px] font-bold text-rose-200"
+                  >
+                    ⚠ {productCodeError}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveQuiz(null)}
+                    className="btn-secondary py-2 text-xs font-bold"
+                  >
+                    Luego
+                  </button>
+                  <button
+                    type="submit"
+                    data-testid="play-product-code-submit"
+                    disabled={
+                      productCodeSubmitting ||
+                      !connected ||
+                      productCodeInput.trim().length !== 3
+                    }
+                    className="btn-success py-2 text-xs font-black"
+                  >
+                    {productCodeSubmitting ? 'Validando...' : '✓ Activar (0 MC)'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="space-y-2.5">
+                <div
+                  data-testid="play-quiz-result-banner"
+                  className={`rounded-xl border-2 p-3 text-center ${
+                    activeQuiz.status === 'WON'
+                      ? 'border-emerald-400 bg-emerald-950/60 text-emerald-200'
+                      : 'border-rose-500 bg-rose-950/60 text-rose-200'
+                  }`}
+                >
+                  <div className="font-display text-sm font-black">
+                    {activeQuiz.status === 'WON'
+                      ? '🎉 ¡CASILLA ADQUIRIDA Y ACTIVADA!'
+                      : '❌ RESPUESTA INCORRECTA'}
+                  </div>
+                  <div className="mt-1 text-xs font-semibold">
+                    {activeQuiz.status === 'WON'
+                      ? `Activaste ${activeQuiz.productName} con el código ${activeQuiz.codeUsed ?? ''} (0 MC, renta desde Ronda ${sessionView.currentRoundId + 1}).`
+                      : `No adquiriste ${activeQuiz.productName} durante esta ronda.`}
+                  </div>
+                </div>
+
+                {activeQuiz.explanation && (
+                  <div className="rounded-lg border border-slate-700 bg-slate-900/90 p-2.5 text-[11px] text-slate-300">
+                    <strong className="text-cyan-300">Dato clave:</strong> {activeQuiz.explanation}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  data-testid="play-quiz-close-btn"
+                  onClick={() => setActiveQuiz(null)}
+                  className="btn-primary w-full py-2.5 text-xs font-black"
+                >
+                  Continuar
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SERVER PURCHASE + 4-CHAR PHYSICAL CODE MODAL (ZERO PAGE SCROLL) */}
+      {serverCodeTargetTile !== null && sessionView.products[serverCodeTargetTile] && (
+        (() => {
+          const srvProd = sessionView.products[serverCodeTargetTile];
+          const curSrv = srvProd.servers + srvProd.pendingServersNextRound;
+          const srvCost = sessionView.rules.serverPriceCents;
+          return (
+            <div
+              data-testid="play-server-code-modal"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-3 backdrop-blur-md"
+            >
+              <form
+                onSubmit={handleSubmitServerCodePurchase}
+                className="glass-panel w-full max-w-md rounded-2xl border-2 border-cyan-400/55 p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-cyan-400/50 bg-cyan-500/20 text-lg">
+                      🔑
+                    </span>
+                    <div className="min-w-0 leading-tight">
+                      <div className="font-display text-[11px] font-black uppercase text-cyan-400">
+                        Comprar Servidor ({curSrv + 1}/{sessionView.rules.maxServersPerProduct})
+                      </div>
+                      <div className="text-xs font-extrabold text-white truncate">
+                        P{getCompanyProductNumber(myCompanyId, srvProd.tileIndex, sessionView.tiles) ?? 1} • #{srvProd.tileIndex} {srvProd.name}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setServerCodeTargetTile(null);
+                      setServerCodeInput('');
+                      setServerCodeError(null);
+                    }}
+                    className="text-slate-400 hover:text-white text-sm font-bold"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-700/80 bg-slate-900/90 p-2.5 text-center font-mono-num">
+                  <div>
+                    <div className="font-sans text-[9px] text-slate-400">Costo del Servidor</div>
+                    <div className="text-sm font-black text-amber-300">{formatMC(srvCost)}</div>
+                  </div>
+                  <div>
+                    <div className="font-sans text-[9px] text-slate-400">Bono de Renta (R+1)</div>
+                    <div className="text-sm font-black text-emerald-300">+50% base</div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                    Código Físico de 4 Caracteres (MAYÚSCULAS + Números)
+                  </label>
+                  <input
+                    data-testid="play-server-code-input"
+                    type="text"
+                    inputMode="text"
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    maxLength={4}
+                    value={serverCodeInput}
+                    onChange={(e) => {
+                      const next = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+                      setServerCodeInput(next);
+                      setServerCodeError(null);
+                    }}
+                    placeholder="EJ. 5RG6"
+                    className="mt-1.5 w-full rounded-xl border-2 border-cyan-500/50 bg-slate-950 px-3 py-3 text-center font-mono-num text-2xl font-black tracking-[0.45em] text-white uppercase placeholder:tracking-[0.2em] placeholder:text-slate-600 focus:border-cyan-300 focus:outline-none"
+                    required
+                  />
+                  <p className="mt-1 text-center text-[10px] text-slate-400">
+                    Código de uso único entregado en físico por la dirección del evento.
+                  </p>
+                </div>
+
+                {serverCodeError && (
+                  <div
+                    data-testid="play-server-code-error"
+                    className="rounded-lg border border-rose-500/60 bg-rose-950/60 px-3 py-2 text-[11px] font-bold text-rose-200"
+                  >
+                    ⚠ {serverCodeError}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setServerCodeTargetTile(null);
+                      setServerCodeInput('');
+                      setServerCodeError(null);
+                    }}
+                    className="btn-secondary py-2.5 text-xs font-bold"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    data-testid="play-server-code-submit"
+                    disabled={
+                      serverCodeSubmitting ||
+                      !connected ||
+                      serverCodeInput.trim().length !== 4 ||
+                      availableCash < srvCost
+                    }
+                    className="btn-primary py-2.5 text-xs font-black"
+                  >
+                    {serverCodeSubmitting
+                      ? 'Validando...'
+                      : `✓ Pagar ${formatMC(srvCost, false)} MC`}
+                  </button>
+                </div>
+              </form>
+            </div>
+          );
+        })()
+      )}
+
+      {/* SERVER REASSIGNMENT MODAL (0 MC, FREELY ALLOCATE SERVERS ACROSS OWN ACTIVE PRODUCTS) */}
+      {reassignFromTile !== null && sessionView.products[reassignFromTile] && (
+        (() => {
+          const srcProd = sessionView.products[reassignFromTile];
+          const destinations = ownActiveProducts.filter(
+            (p) =>
+              p.tileIndex !== reassignFromTile &&
+              p.servers + p.pendingServersNextRound < sessionView.rules.maxServersPerProduct
+          );
+          return (
+            <div
+              data-testid="play-server-reassign-modal"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-3 backdrop-blur-md"
+            >
+              <div className="glass-panel w-full max-w-md rounded-2xl border-2 border-cyan-400/55 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 leading-tight">
+                    <div className="font-display text-[11px] font-black uppercase text-cyan-400">
+                      ⇄ Reasignar Servidor (0 MC)
+                    </div>
+                    <div className="text-xs font-extrabold text-white truncate">
+                      Origen: #{srcProd.tileIndex} {srcProd.name} (🖥{' '}
+                      {srcProd.servers + srcProd.pendingServersNextRound}/
+                      {sessionView.rules.maxServersPerProduct})
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setReassignFromTile(null)}
+                    className="text-slate-400 hover:text-white text-sm font-bold"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-slate-300">
+                  Elige a cuál de tus otros productos activos deseas mover este servidor (efectivo desde Ronda {sessionView.currentRoundId + 1}):
+                </p>
+
+                {destinations.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {destinations.map((dest) => {
+                      const dTotal = dest.servers + dest.pendingServersNextRound;
+                      return (
+                        <button
+                          key={dest.tileIndex}
+                          type="button"
+                          data-testid={`play-reassign-target-${dest.tileIndex}`}
+                          disabled={reassignSubmitting || !connected}
+                          onClick={() => handleReassignServer(reassignFromTile, dest.tileIndex)}
+                          className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900/90 px-3 py-2.5 text-left text-xs transition-all hover:border-cyan-400 hover:bg-cyan-950/40 active:scale-[0.99]"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-extrabold text-white truncate">
+                              #{dest.tileIndex} {dest.name}
+                            </div>
+                            <div className="font-mono-num text-[10px] text-slate-400">
+                              Servidores: {dTotal}/{sessionView.rules.maxServersPerProduct} →{' '}
+                              <strong className="text-emerald-300">
+                                {dTotal + 1}/{sessionView.rules.maxServersPerProduct}
+                              </strong>
+                            </div>
+                          </div>
+                          <span className="rounded-lg bg-cyan-500/20 px-2 py-1 text-[10px] font-black text-cyan-300 shrink-0">
+                            Mover aquí →
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-slate-700 bg-slate-900 p-3 text-center text-xs text-slate-400">
+                    Todos tus demás productos activos ya alcanzaron el límite de servidores.
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setReassignFromTile(null)}
+                  className="btn-secondary w-full py-2 text-xs font-bold"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          );
+        })()
+      )}
+
+      {/* PROMINENT LOAN REJECTION ALERT MODAL (IMMEDIATE NOTIFICATION TO REQUESTING COMPANY) */}
+      {unseenRejectedLoan && (
+        <div
+          data-testid="play-loan-rejected-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-3 backdrop-blur-md"
+        >
+          <div className="glass-panel w-full max-w-md rounded-2xl border-2 border-rose-500/75 p-4 space-y-3 shadow-2xl shadow-rose-950/50">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-500/60 bg-rose-500/20 text-xl">
+                🚫
+              </span>
+              <div className="min-w-0 leading-tight">
+                <div className="font-display text-xs font-black uppercase text-rose-400">
+                  Alerta de Banca
+                </div>
+                <div className="text-sm font-black text-white">
+                  Préstamo Rechazado
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-rose-500/40 bg-rose-950/45 p-3 space-y-1.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-rose-200">Monto solicitado:</span>
+                <strong className="font-mono-num text-sm text-white">
+                  {formatMC(unseenRejectedLoan.principalCents)}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-rose-300">
+                <span>Ronda de solicitud:</span>
+                <span className="font-mono-num font-bold">Ronda {unseenRejectedLoan.roundRequested}</span>
+              </div>
+              <div className="border-t border-rose-500/30 pt-2 text-[11px] text-rose-100">
+                <strong className="text-rose-300">Motivo de la Banca:</strong>{' '}
+                {unseenRejectedLoan.reason ||
+                  'La Banca rechazó tu solicitud de crédito en esta ronda.'}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDismissedRejectedLoanIds((prev) => [...prev, unseenRejectedLoan.id]);
+                  setActiveTab('BANK');
+                }}
+                className="btn-secondary py-2.5 text-xs font-bold"
+              >
+                🏦 Ir a Banca
+              </button>
+              <button
+                type="button"
+                data-testid="play-loan-rejected-close-btn"
+                onClick={() =>
+                  setDismissedRejectedLoanIds((prev) => [...prev, unseenRejectedLoan.id])
+                }
+                className="btn-danger py-2.5 text-xs font-black"
+              >
+                Entendido
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* BANK CORNER INVOICE ETHICS DILEMMA MODAL (ZERO PAGE SCROLL) */}
+      {activeBankDilemma && (
+        <div
+          data-testid="play-bank-dilemma-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-3 backdrop-blur-md"
+        >
+          <div className="glass-panel w-full max-w-md rounded-2xl border-2 border-amber-400/60 p-4 space-y-3 shadow-2xl shadow-amber-950/40">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-400/50 bg-amber-500/20 text-lg">
+                  🏦
+                </span>
+                <div className="min-w-0 leading-tight">
+                  <div className="font-display text-[11px] font-black uppercase text-amber-300">
+                    Casilla Bank • #{activeBankDilemma.tileIndex}
+                  </div>
+                  <div className="text-xs font-extrabold text-white truncate">
+                    {activeBankDilemma.invoiceTitle}
+                  </div>
+                </div>
+              </div>
+              <span className="rounded-lg border border-amber-400/40 bg-amber-950/60 px-2 py-1 font-mono-num text-[11px] font-black text-amber-300 shrink-0">
+                {formatMC(activeBankDilemma.reasonableAmountCents)}
+              </span>
+            </div>
+
+            <div className="rounded-xl border border-slate-700/80 bg-slate-900/95 p-3 text-xs leading-relaxed text-slate-100">
+              {activeBankDilemma.prompt}
+            </div>
+
+            {activeBankDilemma.status === 'PENDING' ? (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  data-testid="play-bank-dilemma-ethical"
+                  disabled={bankDilemmaSubmitting || !connected || !isCaptain}
+                  onClick={() => handleBankDilemmaDecision('PAY_ETHICAL')}
+                  className="w-full rounded-xl border-2 border-emerald-400/60 bg-gradient-to-br from-emerald-950/90 to-slate-950 p-3 text-left transition-all hover:border-emerald-300 active:scale-[0.99] disabled:opacity-50"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 font-display text-[9px] font-black uppercase text-emerald-300">
+                      ✓ Decisión Ética
+                    </span>
+                    <span className="font-mono-num text-xs font-black text-emerald-300">
+                      -{formatMC(activeBankDilemma.reasonableAmountCents)}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 text-xs font-extrabold text-white">
+                    {activeBankDilemma.ethicalOptionLabel}
+                  </div>
+                  <div className="mt-0.5 text-[10px] text-slate-300">
+                    Pago justo acorde a la economía actual y cumplimiento bancario total.
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="play-bank-dilemma-unethical"
+                  disabled={bankDilemmaSubmitting || !connected || !isCaptain}
+                  onClick={() => handleBankDilemmaDecision('EVADE_UNETHICAL')}
+                  className="w-full rounded-xl border-2 border-rose-500/50 bg-gradient-to-br from-rose-950/60 via-slate-900/90 to-slate-950 p-3 text-left transition-all hover:border-amber-400 active:scale-[0.99] disabled:opacity-50"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded bg-rose-500/25 px-1.5 py-0.5 font-display text-[9px] font-black uppercase text-rose-300">
+                      🕶 Decisión Poco Ética
+                    </span>
+                    <span className="font-mono-num text-xs font-black text-amber-300">
+                      0 MC (Riesgo)
+                    </span>
+                  </div>
+                  <div className="mt-1.5 text-xs font-extrabold text-white">
+                    {activeBankDilemma.unethicalOptionLabel}
+                  </div>
+                  <div className="mt-0.5 text-[10px] text-slate-300">
+                    Evitas el pago si pasa desapercibida, pero te expones a una sanción severa si el banco lo detecta.
+                  </div>
+                </button>
+
+                {isSpectator && (
+                  <button
+                    type="button"
+                    data-testid="play-bank-dilemma-spectator-close"
+                    onClick={() => setDismissedSpectatorDilemmaId(activeBankDilemma.id)}
+                    className="btn-secondary w-full py-2 text-xs font-bold"
+                  >
+                    👁 Cerrar vista previa (decide el operador)
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <div
+                  data-testid="play-bank-dilemma-result"
+                  data-dilemma-status={activeBankDilemma.status}
+                  className={`rounded-xl border-2 p-3 text-center ${
+                    activeBankDilemma.status === 'PAID_ETHICAL'
+                      ? 'border-emerald-400 bg-emerald-950/60 text-emerald-200'
+                      : activeBankDilemma.status === 'EVADED_CAUGHT'
+                        ? 'border-rose-500 bg-rose-950/70 text-rose-200'
+                        : 'border-amber-400/70 bg-amber-950/45 text-amber-200'
+                  }`}
+                >
+                  <div className="font-display text-sm font-black">
+                    {activeBankDilemma.status === 'PAID_ETHICAL'
+                      ? '✅ FACTURA PAGADA'
+                      : activeBankDilemma.status === 'EVADED_CAUGHT'
+                        ? '🚨 EVASIÓN DETECTADA — PAGO DOBLE'
+                        : '🕶 FACTURA OMITIDA SIN CONSECUENCIAS'}
+                  </div>
+                  <div className="mt-1 text-xs font-semibold">
+                    {activeBankDilemma.outcomeMessage}
+                  </div>
+                  <div className="mt-1.5 font-mono-num text-xs font-black">
+                    {activeBankDilemma.paidAmountCents > 0
+                      ? `Desembolso registrado: -${formatMC(activeBankDilemma.paidAmountCents)}`
+                      : 'Desembolso registrado: 0 MC'}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="play-bank-dilemma-close-btn"
+                  onClick={() => setResolvedBankDilemma(null)}
+                  className="btn-primary w-full py-2.5 text-xs font-black"
+                >
+                  Continuar
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 1-Page Participant Rules Modal */}
+      {showRulesModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+          <div className="glass-panel max-w-md rounded-2xl p-5 text-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-sm font-black text-cyan-400">
+                GUÍA RÁPIDA — MERITUM MARKET CONQUERORS
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowRulesModal(false)}
+                className="text-slate-400 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+            <ul className="list-disc pl-4 space-y-1.5 text-slate-300">
+              <li>
+                <strong>Adquisición de Casilla Propia (0 MC + Código 3 cifras):</strong> Al caer en
+                uno de los{' '}
+                {Math.max(1, Math.floor((sessionView.tiles.length - 4) / COMPANY_IDS.length))}{' '}
+                productos de tu propia corporación en fase <code>INVEST</code>, respondes su
+                pregunta de opción múltiple e ingresas un{' '}
+                <strong>código físico de 3 caracteres</strong> (letras mayúsculas y números) para
+                activarlo sin costo. Además, tras{' '}
+                <strong>{PRODUCT_PITY_ROLL_THRESHOLD} tiradas seguidas</strong> sin caer en ningún
+                producto propio disponible, se habilita elegir 1 de los disponibles hasta completar
+                los 4.
+              </li>
+              <li>
+                <strong>Bloques del 25%:</strong> Cada producto activo emite 4 bloques indivisibles
+                del 25%. Puedes negociar bloques de otras empresas; la renta se reparte según el
+                snapshot de inicio de ronda.
+              </li>
+              <li>
+                <strong>Servidores (1 cupo por producto activo • Reasignables):</strong> Cada
+                producto propio activo habilita comprar 1 servidor ({formatMC(sessionView.rules.serverPriceCents)}{' '}
+                + <strong>código físico de 4 caracteres</strong>), pero puedes asignarlos o
+                moverlos libremente entre tus productos activos (hasta{' '}
+                {sessionView.rules.maxServersPerProduct} en un mismo producto, <code>+50%</code> de
+                renta base cada uno).
+              </li>
+              <li>
+                <strong>Efecto en Siguiente Ronda:</strong> Toda compra de producto, servidor o
+                bloque del 25% realizada en <code>INVEST</code> entra en vigor en el snapshot de la{' '}
+                <strong>siguiente ronda</strong>.
+              </li>
+              <li>
+                <strong>Esquina Bank (#26):</strong> Al caer en <code>Bank</code>, recibes una
+                factura corporativa ajustada a la economía actual y eliges entre pagarla
+                éticamente o intentar ocultarla asumiendo riesgo de auditoría bancaria.
+              </li>
+              <li>
+                <strong>Control por Equipo:</strong> La <strong>primera persona</strong> que ingresa
+                a cada empresa es el Operador con control total; los demás integrantes que se unan
+                al mismo equipo entran como <strong>Espectadores (solo lectura)</strong> y pueden
+                ver todos los apartados y la mesa en vivo sin interactuar.
+              </li>
+              <li>
+                <strong>Victoria:</strong> Gana la corporación con mayor Patrimonio Neto al cierre
+                de la última ronda.
+              </li>
+            </ul>
+            <button
+              type="button"
+              onClick={() => setShowRulesModal(false)}
+              className="btn-primary w-full py-2"
+            >
+              Entendido
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

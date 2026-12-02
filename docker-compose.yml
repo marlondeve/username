@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: meritum_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-meritum}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-meritum_event_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-meritum_conquerors}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - meritum_pgdata:/var/lib/postgresql/data
+      - ./migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-meritum} -d ${POSTGRES_DB:-meritum_conquerors}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  meritum_pgdata:

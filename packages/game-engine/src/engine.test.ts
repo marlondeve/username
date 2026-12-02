@@ -1,0 +1,1787 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BOARD_TILES_V2_52,
+  COMPANIES,
+  COMPANY_IDS,
+  DEFAULT_RULE_CONFIG,
+  GAME_DURATION_SECONDS,
+  PRODUCT_ACTIVATION_CODES_48,
+  SERVER_ACCESS_CODES_192,
+  formatGameCountdown,
+  toCents,
+} from '@meritum/protocol';
+import {
+  BANK_EVASION_DETECTION_PROBABILITY,
+  BANK_INVOICE_SCENARIOS,
+  SERVER_QUIZ_BANK,
+  activateWonProductWithCode,
+  buildRoleSessionView,
+  calculateEffectiveRentCents,
+  calculateRanking,
+  calculateReasonableBankInvoiceCents,
+  closeCurrentRound,
+  createGameSession,
+  createShareOffer,
+  decideBankLoan,
+  getTeamServerAllowanceStats,
+  joinTeamParticipant,
+  kickParticipant,
+  openInvestPhase,
+  pauseSession,
+  purchaseOwnProduct,
+  reassignTeamServer,
+  repayBankLoan,
+  requestBankLoan,
+  requestServerUpgrade,
+  resolveBankInvoiceDilemma,
+  resolveMoveAndSettle,
+  respondToShareOffer,
+  resumeSession,
+  setDisplayMode,
+  settleOpenReceivable,
+  startNextRound,
+  startProductQuizChallenge,
+  submitProductQuizAnswer,
+  submitTeamRoll,
+  updateProductCatalogItem,
+  updateSessionRules,
+  verifySessionInvariants,
+} from './index.js';
+
+describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 52 Tiles + v1_28 Compatibility)', () => {
+  it('1. Two simultaneous dice rolls from different teams produce valid independent rolls in the same round', () => {
+    const session = createGameSession();
+    expect(COMPANY_IDS.length).toBe(12);
+    expect(session.tiles.length).toBe(52);
+    expect(session.boardVersion).toBe('v2_52');
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'r1' });
+
+    const rOai = submitTeamRoll(session, 'OPENAI', {
+      role: 'TEAM',
+      actorId: 'OPENAI',
+      requestId: 'roll_oai',
+      rng: () => [2, 3],
+    });
+    const rTsla = submitTeamRoll(session, 'TESLA', {
+      role: 'TEAM',
+      actorId: 'TESLA',
+      requestId: 'roll_tsla',
+      rng: () => [4, 5],
+    });
+
+    expect(rOai.ok).toBe(true);
+    expect(rTsla.ok).toBe(true);
+    expect(rOai.data?.total).toBe(5);
+    expect(rTsla.data?.total).toBe(9);
+    expect(session.rounds[1].rolls.OPENAI?.toPosition).toBe(5);
+    expect(session.rounds[1].rolls.TESLA?.toPosition).toBe(9);
+  });
+
+  it('2. Repeating a dice roll request returns ALREADY_ROLLED with original roll and never rolls twice', () => {
+    const session = createGameSession();
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'r1' });
+
+    const first = submitTeamRoll(session, 'NVIDIA', {
+      role: 'TEAM',
+      actorId: 'NVIDIA',
+      requestId: 'roll_1',
+      rng: () => [1, 2],
+    });
+    const second = submitTeamRoll(session, 'NVIDIA', {
+      role: 'TEAM',
+      actorId: 'NVIDIA',
+      requestId: 'roll_2',
+      rng: () => [6, 6],
+    });
+
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(false);
+    expect(second.code).toBe('ALREADY_ROLLED');
+    expect(second.data?.total).toBe(3);
+    expect(session.rounds[1].rolls.NVIDIA?.total).toBe(3);
+  });
+
+  it('3. Teams that do not press roll are auto-rolled when deadline expires', () => {
+    const session = createGameSession();
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'r1' });
+
+    submitTeamRoll(session, 'OPENAI', {
+      role: 'TEAM',
+      actorId: 'OPENAI',
+      requestId: 'roll_oai',
+      rng: () => [1, 1],
+    });
+
+    const settled = resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'deadline_expire',
+      rng: () => [2, 2],
+    });
+
+    expect(settled.ok).toBe(true);
+    expect(session.rounds[1].rolls.OPENAI?.autoRolled).toBe(false);
+    for (const cid of COMPANY_IDS) {
+      if (cid !== 'OPENAI') {
+        expect(session.rounds[1].rolls[cid]?.autoRolled).toBe(true);
+      }
+    }
+  });
+
+  it('4. Passing START 50 -> 3 with roll 5 on 52-tile board credits +200 MC once (and initial 0 does not)', () => {
+    const session = createGameSession({
+      rules: { enableInnovationDeck: false },
+    });
+    session.teams.OPENAI.position = 50;
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'r1' });
+
+    const initialCash = session.teams.OPENAI.cashCents;
+    submitTeamRoll(session, 'OPENAI', {
+      role: 'TEAM',
+      actorId: 'OPENAI',
+      requestId: 'roll_oai',
+      rng: () => [2, 3],
+    });
+
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'settle',
+      rng: () => [1, 1],
+    });
+
+    expect(session.teams.OPENAI.position).toBe(3);
+    expect(session.rounds[1].rolls.OPENAI?.crossedStart).toBe(true);
+    expect(session.rounds[1].rolls.OPENAI?.trajectory).toEqual([51, 0, 1, 2, 3]);
+    expect(session.teams.OPENAI.cashCents).toBe(initialCash + toCents(200));
+    expect(session.rounds[1].rolls.NVIDIA?.crossedStart).toBe(false);
+    expect(session.teams.NVIDIA.cashCents).toBe(toCents(1000));
+  });
+
+  it('5. Landing on rival deactivated property charges no rent and denies purchase', () => {
+    const session = createGameSession();
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'r1' });
+
+    submitTeamRoll(session, 'TESLA', {
+      role: 'TEAM',
+      actorId: 'TESLA',
+      requestId: 'roll_tsla',
+      rng: () => [1, 1], // lands on tile 2 (OpenAI API, inactive)
+    });
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'settle',
+      rng: () => [1, 1],
+    });
+    openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'inv' });
+
+    expect(session.teams.TESLA.cashCents).toBe(toCents(1000));
+
+    const buyAttempt = purchaseOwnProduct(
+      session,
+      { companyId: 'TESLA', tileIndex: 2 },
+      { role: 'TEAM', actorId: 'TESLA', requestId: 'buy_oai_api' }
+    );
+    expect(buyAttempt.ok).toBe(false);
+    expect(buyAttempt.code).toBe('NOT_OWN_PRODUCT');
+  });
+
+  it('6. Landing on own unactivated property allows purchase only in INVEST phase', () => {
+    const session = createGameSession();
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'r1' });
+
+    submitTeamRoll(session, 'OPENAI', {
+      role: 'TEAM',
+      actorId: 'OPENAI',
+      requestId: 'roll_oai',
+      rng: () => [1, 1], // lands on tile 2 (OpenAI API, price 300 MC)
+    });
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'settle',
+      rng: () => [1, 1],
+    });
+
+    const earlyBuy = purchaseOwnProduct(
+      session,
+      { companyId: 'OPENAI', tileIndex: 2 },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'buy_early' }
+    );
+    expect(earlyBuy.ok).toBe(false);
+    expect(earlyBuy.code).toBe('INVALID_PHASE');
+
+    openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'inv' });
+    const remoteBuy = purchaseOwnProduct(
+      session,
+      { companyId: 'OPENAI', tileIndex: 43 }, // ChatGPT (own product on Side 4, not landed)
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'buy_remote' }
+    );
+    expect(remoteBuy.ok).toBe(false);
+    expect(remoteBuy.code).toBe('MUST_LAND_ON_TILE');
+
+    const validBuy = purchaseOwnProduct(
+      session,
+      { companyId: 'OPENAI', tileIndex: 2 },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'buy_valid' }
+    );
+    expect(validBuy.ok).toBe(true);
+    expect(session.products[2].active).toBe(true);
+    expect(session.products[2].blocks.length).toBe(4);
+    expect(session.teams.OPENAI.cashCents).toBe(toCents(700));
+  });
+
+  it('7. Two rivals landing on the same active tile pay two independent charges on the same snapshot', () => {
+    const session = createGameSession();
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'r1' });
+    submitTeamRoll(session, 'NVIDIA', {
+      role: 'TEAM',
+      actorId: 'NVIDIA',
+      requestId: 'r1_nvda',
+      rng: () => [1, 2], // tile 3 (CUDA, price 200 MC, rent 50 MC)
+    });
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'r1_settle',
+      rng: () => [1, 1],
+    });
+    openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'r1_inv' });
+    purchaseOwnProduct(
+      session,
+      { companyId: 'NVIDIA', tileIndex: 3 },
+      { role: 'TEAM', actorId: 'NVIDIA', requestId: 'r1_buy' }
+    );
+    closeCurrentRound(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'r1_close' });
+
+    for (const cid of COMPANY_IDS) {
+      session.teams[cid].position = 8; // auto-roll [1,2]=3 lands on #11 (inactive)
+    }
+    session.teams.OPENAI.position = 0;
+    session.teams.TESLA.position = 0;
+    const nvdaCashBefore = session.teams.NVIDIA.cashCents;
+    const oaiCashBefore = session.teams.OPENAI.cashCents;
+    const tslaCashBefore = session.teams.TESLA.cashCents;
+
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'r2' });
+    submitTeamRoll(session, 'OPENAI', {
+      role: 'TEAM',
+      actorId: 'OPENAI',
+      requestId: 'r2_oai',
+      rng: () => [1, 2], // lands on tile 3 (CUDA)
+    });
+    submitTeamRoll(session, 'TESLA', {
+      role: 'TEAM',
+      actorId: 'TESLA',
+      requestId: 'r2_tsla',
+      rng: () => [1, 2], // lands on tile 3 (CUDA)
+    });
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'r2_settle',
+      rng: () => [1, 2],
+    });
+
+    expect(session.teams.OPENAI.cashCents).toBe(oaiCashBefore - toCents(50));
+    expect(session.teams.TESLA.cashCents).toBe(tslaCashBefore - toCents(50));
+    expect(session.teams.NVIDIA.cashCents).toBe(nvdaCashBefore + toCents(100));
+  });
+
+  it('8, 9, 10, 11. Server & share acquired in INVEST take effect next round; rent=80 with 2 servers=160 split 75/25 -> 120/40; 3 servers=200', () => {
+    expect(calculateEffectiveRentCents(toCents(80), 2)).toBe(toCents(160));
+    expect(calculateEffectiveRentCents(toCents(80), 3)).toBe(toCents(200));
+
+    const session = createGameSession();
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'r1' });
+    submitTeamRoll(session, 'OPENAI', {
+      role: 'TEAM',
+      actorId: 'OPENAI',
+      requestId: 'r1_oai',
+      rng: () => [1, 1], // tile 2 (OpenAI API, baseRent 80 MC)
+    });
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'r1_settle',
+      rng: () => [1, 1],
+    });
+    openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'r1_inv' });
+
+    purchaseOwnProduct(
+      session,
+      { companyId: 'OPENAI', tileIndex: 2 },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'buy_api' }
+    );
+    // Activate a 2nd OpenAI product so OpenAI unlocks 2 server slots and stacks both onto #2
+    const oaiSecondTile = COMPANIES.OPENAI.tileIndices[1];
+    session.teams.OPENAI.position = oaiSecondTile;
+    purchaseOwnProduct(
+      session,
+      { companyId: 'OPENAI', tileIndex: oaiSecondTile },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'buy_oai_2nd' }
+    );
+    session.teams.OPENAI.position = 2;
+    requestServerUpgrade(
+      session,
+      { companyId: 'OPENAI', tileIndex: 2, code: SERVER_ACCESS_CODES_192[0] },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'srv1' }
+    );
+    requestServerUpgrade(
+      session,
+      { companyId: 'OPENAI', tileIndex: 2, code: SERVER_ACCESS_CODES_192[1] },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'srv2' }
+    );
+    const offer = createShareOffer(
+      session,
+      {
+        buyerCompanyId: 'STRIPE',
+        sellerCompanyId: 'OPENAI',
+        tileIndex: 2,
+        priceCents: toCents(90),
+      },
+      { role: 'TEAM', actorId: 'STRIPE', requestId: 'off1' }
+    );
+    expect(offer.ok).toBe(true);
+    const accepted = respondToShareOffer(
+      session,
+      {
+        offerId: offer.data!.id,
+        actorCompanyId: 'OPENAI',
+        decision: 'ACCEPT',
+      },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'acc1' }
+    );
+    expect(accepted.ok).toBe(true);
+    expect(session.rounds[1].settlementTransfers.length).toBe(0);
+
+    closeCurrentRound(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'r1_close' });
+
+    for (const cid of COMPANY_IDS) {
+      session.teams[cid].position = 8; // auto-roll [1,1]=2 -> #10 (inactive)
+    }
+    session.teams.NVIDIA.position = 0;
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'r2' });
+
+    expect(session.rounds[2].snapshot.products[2].effectiveRentCents).toBe(toCents(160));
+    const oaiBeforeR2 = session.teams.OPENAI.cashCents;
+    const strpBeforeR2 = session.teams.STRIPE.cashCents;
+    const nvdaBeforeR2 = session.teams.NVIDIA.cashCents;
+
+    submitTeamRoll(session, 'NVIDIA', {
+      role: 'TEAM',
+      actorId: 'NVIDIA',
+      requestId: 'r2_nvda',
+      rng: () => [1, 1], // lands on tile 2
+    });
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'r2_settle',
+      rng: () => [1, 1],
+    });
+
+    expect(session.teams.NVIDIA.cashCents).toBe(nvdaBeforeR2 - toCents(160));
+    expect(session.teams.OPENAI.cashCents).toBe(oaiBeforeR2 + toCents(120));
+    expect(session.teams.STRIPE.cashCents).toBe(strpBeforeR2 + toCents(40));
+  });
+
+  it('12, 13, 14, 17. Rejects 4th server & 5th block, prevents double block acceptance & double spend, preserves founder control at 0% shares', () => {
+    const session = createGameSession();
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'r1' });
+    submitTeamRoll(session, 'AWS', {
+      role: 'TEAM',
+      actorId: 'AWS',
+      requestId: 'r1_aws',
+      rng: () => [5, 5], // tile 10 (EC2 Cloud, price 200 MC)
+    });
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'r1_settle',
+      rng: () => [1, 1],
+    });
+    openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'r1_inv' });
+    purchaseOwnProduct(
+      session,
+      { companyId: 'AWS', tileIndex: 10 },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'buy_ec2' }
+    );
+
+    for (let i = 0; i < 3; i++) {
+      const o = createShareOffer(
+        session,
+        {
+          buyerCompanyId: 'OPENAI',
+          sellerCompanyId: 'AWS',
+          tileIndex: 10,
+          priceCents: toCents(50),
+        },
+        { role: 'TEAM', actorId: 'OPENAI', requestId: `o_oai_${i}` }
+      );
+      respondToShareOffer(
+        session,
+        { offerId: o.data!.id, actorCompanyId: 'AWS', decision: 'ACCEPT' },
+        { role: 'TEAM', actorId: 'AWS', requestId: `a_oai_${i}` }
+      );
+    }
+
+    const comp1 = createShareOffer(
+      session,
+      {
+        buyerCompanyId: 'NVIDIA',
+        sellerCompanyId: 'AWS',
+        tileIndex: 10,
+        priceCents: toCents(50),
+      },
+      { role: 'TEAM', actorId: 'NVIDIA', requestId: 'comp1' }
+    );
+    const comp2 = createShareOffer(
+      session,
+      {
+        buyerCompanyId: 'STRIPE',
+        sellerCompanyId: 'AWS',
+        tileIndex: 10,
+        priceCents: toCents(60),
+      },
+      { role: 'TEAM', actorId: 'STRIPE', requestId: 'comp2' }
+    );
+
+    const accComp1 = respondToShareOffer(
+      session,
+      { offerId: comp1.data!.id, actorCompanyId: 'AWS', decision: 'ACCEPT' },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'acc_comp1' }
+    );
+    const accComp2 = respondToShareOffer(
+      session,
+      { offerId: comp2.data!.id, actorCompanyId: 'AWS', decision: 'ACCEPT' },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'acc_comp2' }
+    );
+
+    expect(accComp1.ok).toBe(true);
+    expect(accComp2.ok).toBe(false);
+
+    const fifthBlock = createShareOffer(
+      session,
+      {
+        buyerCompanyId: 'STRIPE',
+        sellerCompanyId: 'AWS',
+        tileIndex: 10,
+        priceCents: toCents(50),
+      },
+      { role: 'TEAM', actorId: 'STRIPE', requestId: 'fifth' }
+    );
+    expect(fifthBlock.ok).toBe(false);
+    expect(fifthBlock.code).toBe('SELLER_HAS_NO_BLOCKS');
+
+    // Activate AWS's remaining 3 own products via trivia + 3-char physical code (0 MC) so AWS unlocks 4 server slots
+    // and can stack all 4 servers onto #10 (up to maxServersPerProduct = 4)
+    const extraAwsTiles = COMPANIES.AWS.tileIndices.filter((t) => t !== 10);
+    for (let i = 0; i < extraAwsTiles.length; i++) {
+      const extraAwsTile = extraAwsTiles[i];
+      session.teams.AWS.position = extraAwsTile;
+      const qStart = startProductQuizChallenge(
+        session,
+        { companyId: 'AWS', tileIndex: extraAwsTile },
+        { role: 'TEAM', actorId: 'AWS', requestId: `aws_q_s_${extraAwsTile}` }
+      );
+      const qInt = session.serverQuizChallenges.find((c) => c.id === qStart.data!.id)!;
+      const qAns = submitProductQuizAnswer(
+        session,
+        {
+          companyId: 'AWS',
+          challengeId: qInt.id,
+          selectedOptionIndex: qInt.correctOptionIndex,
+        },
+        { role: 'TEAM', actorId: 'AWS', requestId: `aws_q_a_${extraAwsTile}` }
+      );
+      expect(qAns.ok).toBe(true);
+      expect(qAns.data?.challenge.status).toBe('WON_AWAITING_CODE');
+      const qAct = activateWonProductWithCode(
+        session,
+        {
+          companyId: 'AWS',
+          challengeId: qInt.id,
+          code: PRODUCT_ACTIVATION_CODES_48[i],
+        },
+        { role: 'TEAM', actorId: 'AWS', requestId: `aws_q_c_${extraAwsTile}` }
+      );
+      expect(qAct.ok).toBe(true);
+      expect(session.products[extraAwsTile].active).toBe(true);
+    }
+
+    for (let s = 1; s <= 4; s++) {
+      const srv = requestServerUpgrade(
+        session,
+        { companyId: 'AWS', tileIndex: 10, code: SERVER_ACCESS_CODES_192[s] },
+        { role: 'TEAM', actorId: 'AWS', requestId: `srv_${s}` }
+      );
+      expect(srv.ok).toBe(true);
+      expect(srv.data?.warningZeroFounderShares).toBe(true);
+    }
+
+    const fifthSrv = requestServerUpgrade(
+      session,
+      { companyId: 'AWS', tileIndex: 10, code: SERVER_ACCESS_CODES_192[10] },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'srv_5' }
+    );
+    expect(fifthSrv.ok).toBe(false);
+    expect(fifthSrv.code).toBe('MAX_SERVERS_REACHED');
+  });
+
+  it('15, 16. Loans, lack of liquidity (insolvency/mora), receivable creation, and voluntary purchase blocking', () => {
+    const lowCapSession = createGameSession({
+      rules: { initialTeamCapitalCents: toCents(50), enableInnovationDeck: false },
+    });
+    lowCapSession.teams.STRIPE.position = 37; // +2 -> tile 39 (Fiscal Audit -150 MC on 52-tile board)
+    startNextRound(lowCapSession, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'r1' });
+
+    submitTeamRoll(lowCapSession, 'STRIPE', {
+      role: 'TEAM',
+      actorId: 'STRIPE',
+      requestId: 'roll_strp',
+      rng: () => [1, 1],
+    });
+    resolveMoveAndSettle(lowCapSession, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'settle',
+      rng: () => [1, 1],
+    });
+
+    expect(lowCapSession.teams.STRIPE.cashCents).toBe(0);
+    expect(lowCapSession.teams.STRIPE.inDefault).toBe(true);
+    expect(lowCapSession.receivables.length).toBe(1);
+    expect(lowCapSession.receivables[0].remainingAmountCents).toBe(toCents(100));
+
+    openInvestPhase(lowCapSession, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'inv' });
+
+    const loanReq = requestBankLoan(
+      lowCapSession,
+      { companyId: 'STRIPE', principalCents: toCents(200) },
+      { role: 'TEAM', actorId: 'STRIPE', requestId: 'ln_req' }
+    );
+    expect(loanReq.ok).toBe(true);
+    expect(loanReq.data?.feeCents).toBe(toCents(20));
+    expect(loanReq.data?.totalDueCents).toBe(toCents(220));
+
+    const loanApprove = decideBankLoan(
+      lowCapSession,
+      { loanId: loanReq.data!.id, decision: 'APPROVE' },
+      { role: 'BANK', actorId: 'BANK', requestId: 'ln_app' }
+    );
+    expect(loanApprove.ok).toBe(true);
+    expect(lowCapSession.teams.STRIPE.cashCents).toBe(toCents(200));
+
+    const settleRec = settleOpenReceivable(
+      lowCapSession,
+      { companyId: 'STRIPE', receivableId: lowCapSession.receivables[0].id },
+      { role: 'TEAM', actorId: 'STRIPE', requestId: 'pay_rec' }
+    );
+    expect(settleRec.ok).toBe(true);
+    expect(lowCapSession.teams.STRIPE.inDefault).toBe(false);
+    expect(lowCapSession.teams.STRIPE.cashCents).toBe(toCents(100));
+
+    const repay = repayBankLoan(
+      lowCapSession,
+      { companyId: 'STRIPE', loanId: loanReq.data!.id, amountCents: toCents(50) },
+      { role: 'TEAM', actorId: 'STRIPE', requestId: 'repay_50' }
+    );
+    expect(repay.ok).toBe(true);
+    expect(repay.data?.remainingDueCents).toBe(toCents(170));
+    verifySessionInvariants(lowCapSession);
+  });
+
+  it('18, 19, 20, 21, 22, 23. Idempotent settlement replay, no double counting in ranking, display mode isolation, pause/resume clock, role rejection, and game finish', () => {
+    const session = createGameSession({ rules: { maxRounds: 1 } });
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'r1' });
+
+    const forbiddenPause = pauseSession(session, {
+      role: 'TEAM',
+      actorId: 'AWS',
+      requestId: 'bad_pause',
+    });
+    expect(forbiddenPause.ok).toBe(false);
+    expect(forbiddenPause.code).toBe('FORBIDDEN_ROLE');
+
+    const deadlineBefore = session.phaseDeadlineAt;
+    setDisplayMode(
+      session,
+      { mode: 'LOBBY_QR' },
+      { role: 'ADMIN', actorId: 'ADMIN', requestId: 'disp_qr' }
+    );
+    expect(session.phase).toBe('ROLL');
+    expect(session.phaseDeadlineAt).toBe(deadlineBefore);
+
+    const t0 = new Date('2026-11-28T10:00:00.000Z');
+    session.phaseDeadlineAt = new Date(t0.getTime() + 12000).toISOString();
+    const paused = pauseSession(session, {
+      role: 'ADMIN',
+      actorId: 'ADMIN',
+      requestId: 'p1',
+      now: t0,
+    });
+    expect(paused.data?.pausedRemainingMs).toBe(12000);
+
+    const t1 = new Date('2026-11-28T10:05:00.000Z');
+    const resumed = resumeSession(session, {
+      role: 'ADMIN',
+      actorId: 'ADMIN',
+      requestId: 'r_res',
+      now: t1,
+    });
+    expect(resumed.data?.phaseDeadlineAt).toBe(new Date(t1.getTime() + 12000).toISOString());
+
+    submitTeamRoll(session, 'NVIDIA', {
+      role: 'TEAM',
+      actorId: 'NVIDIA',
+      requestId: 'r_nvda',
+      rng: () => [1, 2], // tile 3 (CUDA, price 200 MC)
+    });
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 's1',
+      rng: () => [1, 1],
+    });
+    const entryCountAfterFirstSettle = session.journalEntries.length;
+
+    const secondSettle = resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 's2',
+      rng: () => [6, 6],
+    });
+    expect(secondSettle.ok).toBe(true);
+    expect(session.journalEntries.length).toBe(entryCountAfterFirstSettle);
+
+    openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'inv' });
+    purchaseOwnProduct(
+      session,
+      { companyId: 'NVIDIA', tileIndex: 3 },
+      { role: 'TEAM', actorId: 'NVIDIA', requestId: 'buy_cuda' }
+    );
+    requestServerUpgrade(
+      session,
+      { companyId: 'NVIDIA', tileIndex: 3, code: SERVER_ACCESS_CODES_192[0] },
+      { role: 'TEAM', actorId: 'NVIDIA', requestId: 'srv_cuda' }
+    );
+    const off = createShareOffer(
+      session,
+      {
+        buyerCompanyId: 'OPENAI',
+        sellerCompanyId: 'NVIDIA',
+        tileIndex: 3,
+        priceCents: toCents(110),
+      },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'off_cuda' }
+    );
+    respondToShareOffer(
+      session,
+      { offerId: off.data!.id, actorCompanyId: 'NVIDIA', decision: 'ACCEPT' },
+      { role: 'TEAM', actorId: 'NVIDIA', requestId: 'acc_cuda' }
+    );
+
+    const ranking = calculateRanking(session);
+    expect(ranking.length).toBe(12);
+    const nvdaRank = ranking.find((r) => r.companyId === 'NVIDIA')!;
+    const oaiRank = ranking.find((r) => r.companyId === 'OPENAI')!;
+    const totalRightsValue = ranking.reduce(
+      (s, r) => s + r.productRightsBookValueCents,
+      0
+    );
+    expect(totalRightsValue).toBe(toCents(300));
+    expect(nvdaRank.productRightsBookValueCents).toBe(toCents(225));
+    expect(oaiRank.productRightsBookValueCents).toBe(toCents(75));
+
+    const closed = closeCurrentRound(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'close_final',
+    });
+    expect(closed.ok).toBe(true);
+    expect(closed.data?.finished).toBe(true);
+    expect(session.phase).toBe('FINISHED');
+    expect(session.display.mode).toBe('PODIUM');
+
+    const displayView = buildRoleSessionView(session, { role: 'DISPLAY' });
+    expect(displayView.teamOffers).toBeUndefined();
+  });
+
+  it('24. Property / Invariant fuzz test: 500 randomized rounds across 12 companies preserve MC conservation, 4 blocks per product, server limits, and balanced ledger', () => {
+    let seed = 133742;
+    const nextRand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const seededDice = (): [number, number] => [
+      Math.floor(nextRand() * 6) + 1,
+      Math.floor(nextRand() * 6) + 1,
+    ];
+
+    for (let sim = 0; sim < 25; sim++) {
+      const session = createGameSession({
+        rules: {
+          maxRounds: 20,
+          allowSecondaryResale: sim % 2 === 0,
+        },
+      });
+
+      for (let r = 1; r <= 20; r++) {
+        const started = startNextRound(session, {
+          role: 'ADMIN',
+          actorId: 'SYSTEM',
+          requestId: `sim_${sim}_r${r}_start`,
+        });
+        expect(started.ok).toBe(true);
+
+        for (const cid of COMPANY_IDS) {
+          if (nextRand() < 0.85) {
+            submitTeamRoll(session, cid, {
+              role: 'TEAM',
+              actorId: cid,
+              requestId: `sim_${sim}_r${r}_roll_${cid}`,
+              rng: seededDice,
+            });
+          }
+        }
+
+        resolveMoveAndSettle(session, {
+          role: 'ADMIN',
+          actorId: 'SYSTEM',
+          requestId: `sim_${sim}_r${r}_settle`,
+          rng: seededDice,
+        });
+
+        openInvestPhase(session, {
+          role: 'ADMIN',
+          actorId: 'SYSTEM',
+          requestId: `sim_${sim}_r${r}_invest`,
+        });
+
+        for (const cid of COMPANY_IDS) {
+          const team = session.teams[cid];
+
+          if (team.inDefault) {
+            const myRecs = session.receivables.filter(
+              (rec) => rec.debtorCompanyId === cid && rec.status === 'OPEN'
+            );
+            if (team.cashCents === 0 && nextRand() < 0.7) {
+              const ln = requestBankLoan(
+                session,
+                { companyId: cid, principalCents: toCents(300) },
+                { role: 'TEAM', actorId: cid, requestId: `ln_${sim}_${r}_${cid}` }
+              );
+              if (ln.ok && ln.data) {
+                decideBankLoan(
+                  session,
+                  { loanId: ln.data.id, decision: 'APPROVE' },
+                  { role: 'BANK', actorId: 'BANK', requestId: `lna_${sim}_${r}_${cid}` }
+                );
+              }
+            }
+            for (const rec of myRecs) {
+              settleOpenReceivable(
+                session,
+                { companyId: cid, receivableId: rec.id },
+                { role: 'TEAM', actorId: cid, requestId: `rec_${sim}_${r}_${rec.id}` }
+              );
+            }
+          }
+
+          const landedTile = team.position;
+          const prod = session.products[landedTile];
+          if (prod && !prod.active && prod.founderCompanyId === cid && nextRand() < 0.8) {
+            purchaseOwnProduct(
+              session,
+              { companyId: cid, tileIndex: landedTile },
+              { role: 'TEAM', actorId: cid, requestId: `buy_${sim}_${r}_${cid}` }
+            );
+          }
+
+          for (const p of Object.values(session.products)) {
+            if (p.active && p.founderCompanyId === cid && nextRand() < 0.4) {
+              const nextCode = SERVER_ACCESS_CODES_192[session.usedServerCodes.length];
+              if (nextCode) {
+                requestServerUpgrade(
+                  session,
+                  { companyId: cid, tileIndex: p.tileIndex, code: nextCode },
+                  {
+                    role: 'TEAM',
+                    actorId: cid,
+                    requestId: `srv_${sim}_${r}_${cid}_${p.tileIndex}`,
+                  }
+                );
+              }
+            }
+          }
+
+          const activeProds = Object.values(session.products).filter((p) => p.active);
+          if (activeProds.length > 0 && nextRand() < 0.4) {
+            const targetProd =
+              activeProds[Math.floor(nextRand() * activeProds.length)];
+            const sellerBlock =
+              targetProd.blocks[Math.floor(nextRand() * targetProd.blocks.length)];
+            if (sellerBlock && sellerBlock.ownerCompanyId !== cid) {
+              const priceCents = toCents(40 + Math.floor(nextRand() * 120));
+              const off = createShareOffer(
+                session,
+                {
+                  buyerCompanyId: cid,
+                  sellerCompanyId: sellerBlock.ownerCompanyId,
+                  tileIndex: targetProd.tileIndex,
+                  priceCents,
+                },
+                {
+                  role: 'TEAM',
+                  actorId: cid,
+                  requestId: `off_${sim}_${r}_${cid}_${targetProd.tileIndex}`,
+                }
+              );
+              if (off.ok && off.data && nextRand() < 0.7) {
+                respondToShareOffer(
+                  session,
+                  {
+                    offerId: off.data.id,
+                    actorCompanyId: sellerBlock.ownerCompanyId,
+                    decision: 'ACCEPT',
+                  },
+                  {
+                    role: 'TEAM',
+                    actorId: sellerBlock.ownerCompanyId,
+                    requestId: `acc_${sim}_${r}_${off.data.id}`,
+                  }
+                );
+              }
+            }
+          }
+        }
+
+        const closed = closeCurrentRound(session, {
+          role: 'ADMIN',
+          actorId: 'SYSTEM',
+          requestId: `sim_${sim}_r${r}_close`,
+        });
+        expect(closed.ok).toBe(true);
+        verifySessionInvariants(session);
+      }
+
+      expect(session.phase).toBe('FINISHED');
+    }
+  });
+
+  it('25. Proportional cash allocation on multi-shareholder default, product catalog editing, and audited participant kick', () => {
+    const session = createGameSession();
+    // 1. Test Lobby product catalog editing
+    const editAck = updateProductCatalogItem(
+      session,
+      {
+        tileIndex: 3,
+        name: 'CUDA Enterprise',
+        priceCents: toCents(200),
+        baseRentCents: toCents(80),
+      },
+      { role: 'ADMIN', actorId: 'ADMIN', requestId: 'edit_cat' }
+    );
+    expect(editAck.ok).toBe(true);
+    expect(session.products[3].name).toBe('CUDA Enterprise');
+
+    // 2. Test 1st person = Captain/Operator, subsequent joiners = read-only Spectators, audited kick promotion + camera director state
+    const p1 = joinTeamParticipant(session, { name: 'Cap1', companyId: 'NVIDIA' });
+    const p2Spec = joinTeamParticipant(session, { name: 'Spec2', companyId: 'NVIDIA' });
+    const p3Spec = joinTeamParticipant(session, { name: 'Spec3', companyId: 'NVIDIA' });
+    expect(p1.ok).toBe(true);
+    expect(p1.data?.isCaptain).toBe(true);
+    expect(p2Spec.ok).toBe(true);
+    expect(p2Spec.data?.isCaptain).toBe(false);
+    expect(p3Spec.ok).toBe(true);
+    expect(p3Spec.data?.isCaptain).toBe(false);
+    expect(session.teams.NVIDIA.captainParticipantId).toBe(p1.data!.id);
+
+    // Build views: Captain sees myIsSpectator=false; Spectator sees myIsSpectator=true + full read-only team state
+    const capView = buildRoleSessionView(session, {
+      role: 'TEAM',
+      companyId: 'NVIDIA',
+      participantId: p1.data!.id,
+    });
+    const specView = buildRoleSessionView(session, {
+      role: 'TEAM',
+      companyId: 'NVIDIA',
+      participantId: p2Spec.data!.id,
+    });
+    expect(capView.myIsSpectator).toBe(false);
+    expect(specView.myIsSpectator).toBe(true);
+    expect(specView.teamLoans).toBeDefined();
+    expect(specView.teamOffers).toBeDefined();
+    expect(specView.tiles.length).toBe(52);
+
+    // Spectator CANNOT execute gameplay actions (rejected strictly with SPECTATOR_READ_ONLY even if captainOnlyControls=false)
+    const specRollAttempt = submitTeamRoll(session, 'NVIDIA', {
+      role: 'TEAM',
+      actorId: 'NVIDIA',
+      participantId: p2Spec.data!.id,
+      requestId: 'spec_roll_blocked',
+    });
+    expect(specRollAttempt.ok).toBe(false);
+    expect(specRollAttempt.code).toBe('SPECTATOR_READ_ONLY');
+
+    const specLoanAttempt = requestBankLoan(
+      session,
+      { companyId: 'NVIDIA', principalCents: toCents(100) },
+      {
+        role: 'TEAM',
+        actorId: 'NVIDIA',
+        participantId: p2Spec.data!.id,
+        requestId: 'spec_loan_blocked',
+      }
+    );
+    expect(specLoanAttempt.ok).toBe(false);
+    expect(specLoanAttempt.code).toBe('SPECTATOR_READ_ONLY');
+
+    const specQuizAttempt = startProductQuizChallenge(
+      session,
+      { companyId: 'NVIDIA', tileIndex: 3 },
+      {
+        role: 'TEAM',
+        actorId: 'NVIDIA',
+        participantId: p2Spec.data!.id,
+        requestId: 'spec_quiz_blocked',
+      }
+    );
+    expect(specQuizAttempt.ok).toBe(false);
+    expect(specQuizAttempt.code).toBe('SPECTATOR_READ_ONLY');
+
+    // Audited kick of Captain promotes the next member (Spec2) cleanly to Captain; kicking all resets captain to null
+    const kicked = kickParticipant(
+      session,
+      { participantId: p1.data!.id, reason: 'Cambio de operador' },
+      { role: 'ADMIN', actorId: 'ADMIN', requestId: 'kick_1' }
+    );
+    expect(kicked.ok).toBe(true);
+    expect(session.teams.NVIDIA.captainParticipantId).toBe(p2Spec.data!.id);
+    expect(session.participants.find((p) => p.id === p2Spec.data!.id)?.isCaptain).toBe(true);
+
+    kickParticipant(
+      session,
+      { participantId: p2Spec.data!.id, reason: 'Limpieza' },
+      { role: 'ADMIN', actorId: 'ADMIN', requestId: 'kick_2' }
+    );
+    kickParticipant(
+      session,
+      { participantId: p3Spec.data!.id, reason: 'Limpieza' },
+      { role: 'ADMIN', actorId: 'ADMIN', requestId: 'kick_3' }
+    );
+    expect(session.teams.NVIDIA.captainParticipantId).toBeNull();
+
+    const pReplacement = joinTeamParticipant(session, { name: 'Cap2', companyId: 'NVIDIA' });
+    expect(pReplacement.ok).toBe(true);
+    expect(pReplacement.data?.isCaptain).toBe(true);
+    expect(session.teams.NVIDIA.captainParticipantId).toBe(pReplacement.data!.id);
+
+    const camZoom = setDisplayMode(
+      session,
+      { mode: 'BOARD_3D', cameraMode: 'FOLLOW_COMPANY', cameraFocusCompanyId: 'NVIDIA' },
+      { role: 'ADMIN', actorId: 'ADMIN', requestId: 'cam_zoom' }
+    );
+    expect(camZoom.ok).toBe(true);
+    expect(session.display.cameraMode).toBe('FOLLOW_COMPANY');
+    expect(session.display.cameraFocusCompanyId).toBe('NVIDIA');
+
+    const camOverview = setDisplayMode(
+      session,
+      { mode: 'BOARD_3D', cameraMode: 'OVERVIEW', cameraFocusCompanyId: null },
+      { role: 'ADMIN', actorId: 'ADMIN', requestId: 'cam_overview' }
+    );
+    expect(camOverview.ok).toBe(true);
+    expect(session.display.cameraMode).toBe('OVERVIEW');
+    expect(session.display.cameraFocusCompanyId).toBeNull();
+
+    // 3. Test deterministic proportional cash allocation when debtor has insufficient cash for multi-shareholder rent
+    // Round 1: NVIDIA activates tile 3 (base rent 80 MC) and sells 1 block (25%) to STRIPE (so NVIDIA has 75% = 60 MC, STRIPE has 25% = 20 MC)
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'r1' });
+    submitTeamRoll(session, 'NVIDIA', {
+      role: 'TEAM',
+      actorId: 'NVIDIA',
+      requestId: 'r1_nvda',
+      rng: () => [1, 2],
+    });
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'r1_settle',
+      rng: () => [1, 1],
+    });
+    openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'r1_inv' });
+    purchaseOwnProduct(
+      session,
+      { companyId: 'NVIDIA', tileIndex: 3 },
+      { role: 'ADMIN', actorId: 'ADMIN', requestId: 'buy_3' }
+    );
+    const off = createShareOffer(
+      session,
+      {
+        buyerCompanyId: 'STRIPE',
+        sellerCompanyId: 'NVIDIA',
+        tileIndex: 3,
+        priceCents: toCents(50),
+      },
+      { role: 'TEAM', actorId: 'STRIPE', requestId: 'off_3' }
+    );
+    respondToShareOffer(
+      session,
+      { offerId: off.data!.id, actorCompanyId: 'NVIDIA', decision: 'ACCEPT' },
+      { role: 'ADMIN', actorId: 'ADMIN', requestId: 'acc_3' }
+    );
+    closeCurrentRound(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'c1' });
+
+    // Drain OPENAI cash down to 40 MC before Round 2, and have OPENAI land on tile 3 (total rent 80 MC: 60 MC to NVIDIA, 20 MC to STRIPE)
+    // With 40 MC available cash (50% of 80 MC), proportional allocation must pay 30 MC cash + 30 MC receivable to NVIDIA, and 10 MC cash + 10 MC receivable to STRIPE!
+    for (const cid of COMPANY_IDS) {
+      session.teams[cid].position = 8; // auto-roll [1,1]=2 -> #10 (inactive)
+    }
+    session.teams.OPENAI.position = 0;
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'r2' });
+
+    session.teams.OPENAI.cashCents = toCents(40);
+    session.bankCashCents += toCents(960);
+
+    submitTeamRoll(session, 'OPENAI', {
+      role: 'TEAM',
+      actorId: 'OPENAI',
+      requestId: 'r2_oai',
+      rng: () => [1, 2], // lands on tile 3
+    });
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'r2_settle',
+      rng: () => [1, 1],
+    });
+
+    expect(session.teams.OPENAI.cashCents).toBe(0);
+    const nvdaTransfer = session.rounds[2].settlementTransfers.find(
+      (t) => t.fromId === 'OPENAI' && t.toId === 'NVIDIA'
+    )!;
+    const strpTransfer = session.rounds[2].settlementTransfers.find(
+      (t) => t.fromId === 'OPENAI' && t.toId === 'STRIPE'
+    )!;
+    expect(nvdaTransfer.paidCashCents).toBe(toCents(30));
+    expect(nvdaTransfer.unpaidReceivableCents).toBe(toCents(30));
+    expect(strpTransfer.paidCashCents).toBe(toCents(10));
+    expect(strpTransfer.unpaidReceivableCents).toBe(toCents(10));
+    verifySessionInvariants(session);
+  });
+
+  it('26. Board versioning & backward compatibility: legacy v1_28 sessions continue running safely alongside v2_52 sessions', () => {
+    const legacy = createGameSession({
+      boardVersion: 'v1_28',
+      rules: { enableInnovationDeck: false },
+    });
+    expect(legacy.boardVersion).toBe('v1_28');
+    expect(legacy.tiles.length).toBe(28);
+    expect(Object.keys(legacy.products).length).toBe(24);
+    expect(legacy.tiles[21].type).toBe('FISCAL_AUDIT');
+
+    legacy.teams.OPENAI.position = 26;
+    legacy.teams.STRIPE.position = 19;
+    startNextRound(legacy, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'leg_r1' });
+    submitTeamRoll(legacy, 'OPENAI', {
+      role: 'TEAM',
+      actorId: 'OPENAI',
+      requestId: 'leg_roll_oai',
+      rng: () => [2, 3], // 26 + 5 = 3 (passes START #0)
+    });
+    submitTeamRoll(legacy, 'STRIPE', {
+      role: 'TEAM',
+      actorId: 'STRIPE',
+      requestId: 'leg_roll_strp',
+      rng: () => [1, 1], // 19 + 2 = 21 (Fiscal Audit -150 MC)
+    });
+    resolveMoveAndSettle(legacy, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'leg_settle',
+      rng: () => [1, 1],
+    });
+
+    expect(legacy.teams.OPENAI.position).toBe(3);
+    expect(legacy.teams.OPENAI.cashCents).toBe(toCents(1200));
+    expect(legacy.teams.STRIPE.position).toBe(21);
+    expect(legacy.teams.STRIPE.cashCents).toBe(toCents(850));
+
+    openInvestPhase(legacy, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'leg_inv' });
+    // Tile 43 does not exist on v1_28 and must be rejected safely
+    const outOfRange = purchaseOwnProduct(
+      legacy,
+      { companyId: 'OPENAI', tileIndex: 43 },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'leg_oob' }
+    );
+    expect(outOfRange.ok).toBe(false);
+    expect(outOfRange.code).toBe('NOT_A_PRODUCT');
+    verifySessionInvariants(legacy);
+  });
+
+  it('27. Server multiple-choice trivia challenges (up to 4 servers, 0 MC cost, fail locks round), 192-question bank, and 2-minute timers', () => {
+    // 1. Verify default 2-minute (120s) phase timers and 4-server cap
+    expect(DEFAULT_RULE_CONFIG.maxServersPerProduct).toBe(4);
+    expect(DEFAULT_RULE_CONFIG.rollPhaseSeconds).toBe(120);
+    expect(DEFAULT_RULE_CONFIG.moveSettlePhaseSeconds).toBe(120);
+    expect(DEFAULT_RULE_CONFIG.investPhaseSeconds).toBe(120);
+    expect(DEFAULT_RULE_CONFIG.roundClosePhaseSeconds).toBe(120);
+    expect(calculateEffectiveRentCents(toCents(80), 4)).toBe(toCents(240));
+
+    // 2. Verify all 192 master server access codes (4 chars) and 48 product activation codes (3 chars)
+    // are strictly unique uppercase letters + digits mixes
+    expect(SERVER_ACCESS_CODES_192.length).toBe(192);
+    expect(new Set(SERVER_ACCESS_CODES_192).size).toBe(192);
+    for (const code of SERVER_ACCESS_CODES_192) {
+      expect(code).toMatch(/^[A-Z0-9]{4}$/);
+      expect(code).toMatch(/[A-Z]/);
+      expect(code).toMatch(/[0-9]/);
+    }
+
+    expect(PRODUCT_ACTIVATION_CODES_48.length).toBe(48);
+    expect(new Set(PRODUCT_ACTIVATION_CODES_48).size).toBe(48);
+    for (const code of PRODUCT_ACTIVATION_CODES_48) {
+      expect(code).toMatch(/^[A-Z0-9]{3}$/);
+      expect(code).toMatch(/[A-Z]/);
+      expect(code).toMatch(/[0-9]/);
+    }
+
+    // 3. Verify all 48 products in the 52-tile catalog have 4 unique curated questions (192 total)
+    const allProducts = BOARD_TILES_V2_52.filter((t) => t.type === 'PRODUCT');
+    expect(allProducts.length).toBe(48);
+    let totalQuestions = 0;
+    for (const p of allProducts) {
+      const pool = SERVER_QUIZ_BANK[p.name];
+      expect(pool, `Missing quiz bank for ${p.name}`).toBeDefined();
+      expect(pool.length).toBe(4);
+      expect(new Set(pool.map((q) => q.id)).size).toBe(4);
+      for (const q of pool) {
+        expect(q.options.length).toBe(4);
+        expect(q.correctOptionIndex).toBeGreaterThanOrEqual(0);
+        expect(q.correctOptionIndex).toBeLessThanOrEqual(3);
+      }
+      totalQuestions += pool.length;
+    }
+    expect(totalQuestions).toBe(192);
+
+    // 4. Gameplay test: acquire tile via multiple-choice question (0 MC), buy up to 4 servers with 100 MC + unique 4-char codes
+    const session = createGameSession({ rules: { enableInnovationDeck: false } });
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'q_r1' });
+    submitTeamRoll(session, 'OPENAI', {
+      role: 'TEAM',
+      actorId: 'OPENAI',
+      requestId: 'q_roll_oai',
+      rng: () => [1, 1], // tile #2 OpenAI API
+    });
+    submitTeamRoll(session, 'NVIDIA', {
+      role: 'TEAM',
+      actorId: 'NVIDIA',
+      requestId: 'q_roll_nvda',
+      rng: () => [1, 2], // tile #3 CUDA
+    });
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'q_settle',
+      rng: () => [1, 1],
+    });
+    openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'q_inv' });
+
+    const oaiCashBeforeAcquire = session.teams.OPENAI.cashCents;
+    const prodStart = startProductQuizChallenge(
+      session,
+      { companyId: 'OPENAI', tileIndex: 2 },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'pq_oai_start' }
+    );
+    expect(prodStart.ok).toBe(true);
+    expect((prodStart.data as unknown as Record<string, unknown>).correctOptionIndex).toBeUndefined();
+    expect(prodStart.data?.explanation).toBeUndefined();
+
+    const oaiInternal = session.serverQuizChallenges.find((c) => c.id === prodStart.data!.id)!;
+    const prodWin = submitProductQuizAnswer(
+      session,
+      {
+        companyId: 'OPENAI',
+        challengeId: oaiInternal.id,
+        selectedOptionIndex: oaiInternal.correctOptionIndex,
+      },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'pq_oai_ans' }
+    );
+    expect(prodWin.ok).toBe(true);
+    expect(prodWin.data?.correct).toBe(true);
+    expect(prodWin.data?.challenge.status).toBe('WON_AWAITING_CODE');
+    // Product does NOT activate yet until a valid 3-char physical code is submitted
+    expect(session.products[2].active).toBe(false);
+
+    // Invalid 3-char code must be rejected cleanly
+    const badProdCode = activateWonProductWithCode(
+      session,
+      { companyId: 'OPENAI', challengeId: oaiInternal.id, code: 'ZZZ' },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'pq_oai_bad_code' }
+    );
+    expect(badProdCode.ok).toBe(false);
+    expect(badProdCode.code).toBe('INVALID_PRODUCT_CODE');
+    expect(session.products[2].active).toBe(false);
+
+    // Re-calling startProductQuizChallenge on tile #2 resumes the WON_AWAITING_CODE state
+    const resumedAwaiting = startProductQuizChallenge(
+      session,
+      { companyId: 'OPENAI', tileIndex: 2 },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'pq_oai_resume' }
+    );
+    expect(resumedAwaiting.ok).toBe(true);
+    expect(resumedAwaiting.data?.status).toBe('WON_AWAITING_CODE');
+
+    // Valid single-use 3-char physical code activates the product at 0 MC!
+    const prodActivate = activateWonProductWithCode(
+      session,
+      {
+        companyId: 'OPENAI',
+        challengeId: oaiInternal.id,
+        code: PRODUCT_ACTIVATION_CODES_48[0],
+      },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'pq_oai_code_ok' }
+    );
+    expect(prodActivate.ok).toBe(true);
+    expect(prodActivate.data?.challenge.status).toBe('WON');
+    expect(prodActivate.data?.challenge.codeUsed).toBe(PRODUCT_ACTIVATION_CODES_48[0]);
+    expect(session.products[2].active).toBe(true);
+    expect(session.products[2].blocks.length).toBe(4);
+    expect(session.usedProductCodes).toContain(PRODUCT_ACTIVATION_CODES_48[0]);
+    expect(session.teams.OPENAI.cashCents).toBe(oaiCashBeforeAcquire); // 0 MC spent!
+
+    // 5. Wrong answer on NVIDIA (#3 CUDA): tile stays inactive and retries locked this round
+    const nvStart = startProductQuizChallenge(
+      session,
+      { companyId: 'NVIDIA', tileIndex: 3 },
+      { role: 'TEAM', actorId: 'NVIDIA', requestId: 'nv_qz_1' }
+    );
+    expect(nvStart.ok).toBe(true);
+    const nvInternal = session.serverQuizChallenges.find((c) => c.id === nvStart.data!.id)!;
+    const wrongIdx = (nvInternal.correctOptionIndex + 1) % 4;
+    const nvWrong = submitProductQuizAnswer(
+      session,
+      { companyId: 'NVIDIA', challengeId: nvInternal.id, selectedOptionIndex: wrongIdx },
+      { role: 'TEAM', actorId: 'NVIDIA', requestId: 'nv_qz_ans_wrong' }
+    );
+    expect(nvWrong.ok).toBe(true);
+    expect(nvWrong.data?.correct).toBe(false);
+    expect(session.products[3].active).toBe(false);
+
+    const nvRetrySameRound = startProductQuizChallenge(
+      session,
+      { companyId: 'NVIDIA', tileIndex: 3 },
+      { role: 'TEAM', actorId: 'NVIDIA', requestId: 'nv_qz_retry' }
+    );
+    expect(nvRetrySameRound.ok).toBe(false);
+    expect(nvRetrySameRound.code).toBe('QUIZ_FAILED_THIS_ROUND');
+
+    // 6. Server purchase: 1 purchasable server per own active product + 4-char code + 100 MC, freely assignable up to 4/product!
+    const invalidCode = requestServerUpgrade(
+      session,
+      { companyId: 'OPENAI', tileIndex: 2, code: 'ZZZZ' },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'srv_bad_code' }
+    );
+    expect(invalidCode.ok).toBe(false);
+    expect(invalidCode.code).toBe('INVALID_SERVER_CODE');
+
+    // With 1 active product (#2), OPENAI can buy 1 server (1/1)
+    const firstSrv = requestServerUpgrade(
+      session,
+      { companyId: 'OPENAI', tileIndex: 2, code: SERVER_ACCESS_CODES_192[0] },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'srv_buy_0' }
+    );
+    expect(firstSrv.ok).toBe(true);
+    expect(firstSrv.data?.upgrade.costCents).toBe(toCents(100));
+    expect(firstSrv.data?.upgrade.codeUsed).toBe(SERVER_ACCESS_CODES_192[0]);
+    expect(getTeamServerAllowanceStats(session, 'OPENAI')).toEqual({
+      ownActiveProductsCount: 1,
+      teamCommittedServers: 1,
+      remainingPurchaseSlots: 0,
+    });
+
+    // Attempting to buy a 2nd server while owning only 1 active product must be rejected SERVER_ALLOWANCE_REACHED
+    const overAllowance = requestServerUpgrade(
+      session,
+      { companyId: 'OPENAI', tileIndex: 2, code: SERVER_ACCESS_CODES_192[1] },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'srv_over_cap' }
+    );
+    expect(overAllowance.ok).toBe(false);
+    expect(overAllowance.code).toBe('SERVER_ALLOWANCE_REACHED');
+
+    // Activate OpenAI's other 3 products via trivia + unique 3-char codes (0 MC) -> unlocks 4 total server slots, stackable freely onto #2!
+    const otherOaiTiles = COMPANIES.OPENAI.tileIndices.filter((t) => t !== 2);
+    for (let i = 0; i < otherOaiTiles.length; i++) {
+      const tileIdx = otherOaiTiles[i];
+      session.teams.OPENAI.position = tileIdx;
+      const qs = startProductQuizChallenge(
+        session,
+        { companyId: 'OPENAI', tileIndex: tileIdx },
+        { role: 'TEAM', actorId: 'OPENAI', requestId: `oai_q_s_${tileIdx}` }
+      );
+      const qi = session.serverQuizChallenges.find((c) => c.id === qs.data!.id)!;
+      const qa = submitProductQuizAnswer(
+        session,
+        { companyId: 'OPENAI', challengeId: qi.id, selectedOptionIndex: qi.correctOptionIndex },
+        { role: 'TEAM', actorId: 'OPENAI', requestId: `oai_q_a_${tileIdx}` }
+      );
+      expect(qa.ok).toBe(true);
+      expect(qa.data?.challenge.status).toBe('WON_AWAITING_CODE');
+
+      if (i === 0) {
+        // Attempting to reuse PRODUCT_ACTIVATION_CODES_48[0] must be rejected PRODUCT_CODE_ALREADY_USED
+        const reuseErr = activateWonProductWithCode(
+          session,
+          { companyId: 'OPENAI', challengeId: qi.id, code: PRODUCT_ACTIVATION_CODES_48[0] },
+          { role: 'TEAM', actorId: 'OPENAI', requestId: `oai_q_reuse_${tileIdx}` }
+        );
+        expect(reuseErr.ok).toBe(false);
+        expect(reuseErr.code).toBe('PRODUCT_CODE_ALREADY_USED');
+      }
+
+      const act = activateWonProductWithCode(
+        session,
+        {
+          companyId: 'OPENAI',
+          challengeId: qi.id,
+          code: PRODUCT_ACTIVATION_CODES_48[i + 1],
+        },
+        { role: 'TEAM', actorId: 'OPENAI', requestId: `oai_q_c_${tileIdx}` }
+      );
+      expect(act.ok).toBe(true);
+      expect(session.products[tileIdx].active).toBe(true);
+    }
+
+    for (let s = 1; s < 4; s++) {
+      const srvAck = requestServerUpgrade(
+        session,
+        { companyId: 'OPENAI', tileIndex: 2, code: SERVER_ACCESS_CODES_192[s] },
+        { role: 'TEAM', actorId: 'OPENAI', requestId: `srv_buy_${s}` }
+      );
+      expect(srvAck.ok).toBe(true);
+      expect(srvAck.data?.upgrade.costCents).toBe(toCents(100));
+      expect(srvAck.data?.upgrade.codeUsed).toBe(SERVER_ACCESS_CODES_192[s]);
+    }
+    expect(session.products[2].pendingServersNextRound).toBe(4);
+    expect(session.teams.OPENAI.cashCents).toBe(oaiCashBeforeAcquire - toCents(400));
+
+    // 7. Freely reassign servers across own active products at 0 MC!
+    const destTile = otherOaiTiles[0];
+    const cashBeforeReassign = session.teams.OPENAI.cashCents;
+    const moveAck = reassignTeamServer(
+      session,
+      { companyId: 'OPENAI', fromTileIndex: 2, toTileIndex: destTile },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'srv_move_1' }
+    );
+    expect(moveAck.ok).toBe(true);
+    expect(moveAck.data?.fromTotalServers).toBe(3);
+    expect(moveAck.data?.toTotalServers).toBe(1);
+    expect(session.teams.OPENAI.cashCents).toBe(cashBeforeReassign); // 0 MC!
+
+    // Move it back so #2 is back at 4/4 for the 5th-server cap assertion
+    const moveBackAck = reassignTeamServer(
+      session,
+      { companyId: 'OPENAI', fromTileIndex: destTile, toTileIndex: 2 },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'srv_move_back' }
+    );
+    expect(moveBackAck.ok).toBe(true);
+    expect(session.products[2].pendingServersNextRound).toBe(4);
+
+    // 5th server rejected MAX_SERVERS_REACHED
+    const fifthSrv = requestServerUpgrade(
+      session,
+      { companyId: 'OPENAI', tileIndex: 2, code: SERVER_ACCESS_CODES_192[10] },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'srv_5th' }
+    );
+    expect(fifthSrv.ok).toBe(false);
+    expect(fifthSrv.code).toBe('MAX_SERVERS_REACHED');
+
+    // Reusing an already redeemed code on another active product rejected SERVER_CODE_ALREADY_USED
+    purchaseOwnProduct(
+      session,
+      { companyId: 'NVIDIA', tileIndex: 3 },
+      { role: 'TEAM', actorId: 'NVIDIA', requestId: 'nv_direct_for_reuse' }
+    );
+    const reuseAck = requestServerUpgrade(
+      session,
+      { companyId: 'NVIDIA', tileIndex: 3, code: SERVER_ACCESS_CODES_192[0] },
+      { role: 'TEAM', actorId: 'NVIDIA', requestId: 'srv_reuse' }
+    );
+    expect(reuseAck.ok).toBe(false);
+    expect(reuseAck.code).toBe('SERVER_CODE_ALREADY_USED');
+
+    verifySessionInvariants(session);
+  });
+
+  it('28. Top-right corner is Bank (#26) and triggers invoice ethics dilemma: reasonable ethical pay vs 20% caught double penalty / 80% uncaught 0 MC', () => {
+    const session = createGameSession({
+      rules: { enableInnovationDeck: false },
+    });
+
+    expect(BOARD_TILES_V2_52[26].name).toBe('Bank');
+    expect(session.tiles[26].name).toBe('Bank');
+    expect(BANK_INVOICE_SCENARIOS.length).toBeGreaterThanOrEqual(8);
+    expect(BANK_EVASION_DETECTION_PROBABILITY).toBe(0.2);
+
+    // Position 4 teams so all 4 land on tile #26 (Bank) with a roll of 2 (1+1)
+    session.teams.OPENAI.position = 24;
+    session.teams.NVIDIA.position = 24;
+    session.teams.TESLA.position = 24;
+    session.teams.SPACEX.position = 24;
+
+    // Give TESLA higher cash to verify economy-scaled invoice stays reasonable
+    expect(calculateReasonableBankInvoiceCents(session, 'OPENAI')).toBe(toCents(100));
+
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'bk_r1' });
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'bk_settle',
+      rng: () => [1, 1],
+    });
+
+    expect(session.teams.OPENAI.position).toBe(26);
+    expect(session.bankInvoiceDilemmas.length).toBe(4);
+
+    // Verify public team view exposes the dilemma while stripping hidden penaltyAmountCents
+    const oaiView = buildRoleSessionView(session, { role: 'TEAM', companyId: 'OPENAI' });
+    expect(oaiView.teamBankDilemmas?.length).toBe(1);
+    expect(
+      (oaiView.teamBankDilemmas![0] as unknown as Record<string, unknown>).penaltyAmountCents
+    ).toBeUndefined();
+
+    const oaiDil = session.bankInvoiceDilemmas.find((d) => d.companyId === 'OPENAI')!;
+    const nvdaDil = session.bankInvoiceDilemmas.find((d) => d.companyId === 'NVIDIA')!;
+    const tslaDil = session.bankInvoiceDilemmas.find((d) => d.companyId === 'TESLA')!;
+    const spxDil = session.bankInvoiceDilemmas.find((d) => d.companyId === 'SPACEX')!;
+    expect(oaiDil.reasonableAmountCents).toBe(toCents(100));
+    expect(oaiDil.penaltyAmountCents).toBe(toCents(200));
+
+    // Case 1: OPENAI chooses ETHICAL payment -> pays 100 MC cleanly to BANK
+    const oaiCashBefore = session.teams.OPENAI.cashCents;
+    const bankCashBefore = session.bankCashCents;
+    const payAck = resolveBankInvoiceDilemma(
+      session,
+      { companyId: 'OPENAI', dilemmaId: oaiDil.id, decision: 'PAY_ETHICAL' },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'bk_pay_oai' }
+    );
+    expect(payAck.ok).toBe(true);
+    expect(payAck.data?.dilemma.status).toBe('PAID_ETHICAL');
+    expect(payAck.data?.caught).toBe(false);
+    expect(session.teams.OPENAI.cashCents).toBe(oaiCashBefore - toCents(100));
+    expect(session.bankCashCents).toBe(bankCashBefore + toCents(100));
+
+    // Case 2: NVIDIA chooses UNETHICAL evasion and hits < 0.20 (caught!) -> pays DOUBLE (200 MC)
+    const nvdaCashBefore = session.teams.NVIDIA.cashCents;
+    const caughtAck = resolveBankInvoiceDilemma(
+      session,
+      { companyId: 'NVIDIA', dilemmaId: nvdaDil.id, decision: 'EVADE_UNETHICAL' },
+      {
+        role: 'TEAM',
+        actorId: 'NVIDIA',
+        requestId: 'bk_evade_caught',
+        bankAuditRng: () => 0.19, // < 0.20 => caught!
+      }
+    );
+    expect(caughtAck.ok).toBe(true);
+    expect(caughtAck.data?.caught).toBe(true);
+    expect(caughtAck.data?.dilemma.status).toBe('EVADED_CAUGHT');
+    expect(caughtAck.data?.dilemma.paidAmountCents).toBe(toCents(200));
+    expect(session.teams.NVIDIA.cashCents).toBe(nvdaCashBefore - toCents(200));
+
+    // Case 3: TESLA chooses UNETHICAL evasion and hits >= 0.20 (undetected!) -> 0 MC, zero public disclosure
+    const tslaCashBefore = session.teams.TESLA.cashCents;
+    const publicEventsBefore = session.events.filter((e) => e.public).length;
+    const evadedAck = resolveBankInvoiceDilemma(
+      session,
+      { companyId: 'TESLA', dilemmaId: tslaDil.id, decision: 'EVADE_UNETHICAL' },
+      {
+        role: 'TEAM',
+        actorId: 'TESLA',
+        requestId: 'bk_evade_ok',
+        bankAuditRng: () => 0.2, // >= 0.20 => undetected!
+      }
+    );
+    expect(evadedAck.ok).toBe(true);
+    expect(evadedAck.data?.caught).toBe(false);
+    expect(evadedAck.data?.dilemma.status).toBe('EVADED_SUCCESS');
+    expect(evadedAck.data?.dilemma.paidAmountCents).toBe(0);
+    expect(session.teams.TESLA.cashCents).toBe(tslaCashBefore);
+    expect(session.events.filter((e) => e.public).length).toBe(publicEventsBefore);
+
+    // Case 4: SPACEX leaves dilemma unanswered -> closeCurrentRound auto-settles ethically
+    const spxCashBefore = session.teams.SPACEX.cashCents;
+    openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'bk_inv' });
+    closeCurrentRound(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'bk_close' });
+    expect(spxDil.status).toBe('PAID_ETHICAL');
+    expect(session.teams.SPACEX.cashCents).toBe(spxCashBefore - spxDil.reasonableAmountCents);
+
+    verifySessionInvariants(session);
+  });
+
+  it('29. After 3 consecutive rolls without landing on an own unactivated product, unlocks acquiring 1 available own product via quiz (0 MC), repeating until all 4 are acquired', () => {
+    const session = createGameSession({
+      rules: { enableInnovationDeck: false, maxRounds: 20 },
+    });
+    const spxTiles = COMPANIES.SPACEX.tileIndices; // 4 SpaceX tiles
+    expect(spxTiles.length).toBe(4);
+
+    // Helper: run 1 round where SPACEX lands on tile #0 (START, not a SpaceX product)
+    let roundCounter = 0;
+    const runNonOwnRollRound = (targetPos = 0) => {
+      roundCounter += 1;
+      session.teams.SPACEX.position = (targetPos - 2 + session.tiles.length) % session.tiles.length;
+      startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: `pity_start_${roundCounter}` });
+      submitTeamRoll(session, 'SPACEX', {
+        role: 'TEAM',
+        actorId: 'SPACEX',
+        requestId: `pity_roll_${roundCounter}`,
+        rng: () => [1, 1], // +2 -> lands on targetPos
+      });
+      resolveMoveAndSettle(session, {
+        role: 'ADMIN',
+        actorId: 'SYSTEM',
+        requestId: `pity_settle_${roundCounter}`,
+        rng: () => [1, 1],
+      });
+      openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: `pity_inv_${roundCounter}` });
+    };
+
+    // Roll 1 & Roll 2 without hitting a SpaceX tile -> counter reaches 1, then 2 -> remote acquisition still blocked!
+    runNonOwnRollRound(0);
+    expect(session.teams.SPACEX.rollsWithoutOwnProduct).toBe(1);
+    const blocked1 = startProductQuizChallenge(
+      session,
+      { companyId: 'SPACEX', tileIndex: spxTiles[0] },
+      { role: 'TEAM', actorId: 'SPACEX', requestId: 'pity_block_1' }
+    );
+    expect(blocked1.ok).toBe(false);
+    expect(blocked1.code).toBe('MUST_LAND_ON_TILE');
+    closeCurrentRound(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'pity_close_1' });
+
+    runNonOwnRollRound(0);
+    expect(session.teams.SPACEX.rollsWithoutOwnProduct).toBe(2);
+    const blocked2 = startProductQuizChallenge(
+      session,
+      { companyId: 'SPACEX', tileIndex: spxTiles[0] },
+      { role: 'TEAM', actorId: 'SPACEX', requestId: 'pity_block_2' }
+    );
+    expect(blocked2.ok).toBe(false);
+    expect(blocked2.code).toBe('MUST_LAND_ON_TILE');
+    closeCurrentRound(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'pity_close_2' });
+
+    // Roll 3 without hitting a SpaceX tile -> counter reaches 3 -> UNLOCKED!
+    runNonOwnRollRound(0);
+    expect(session.teams.SPACEX.rollsWithoutOwnProduct).toBe(3);
+
+    // First verify failing the pity quiz locks spamming another remote tile in the SAME round
+    const failStart = startProductQuizChallenge(
+      session,
+      { companyId: 'SPACEX', tileIndex: spxTiles[0] },
+      { role: 'TEAM', actorId: 'SPACEX', requestId: 'pity_fail_s' }
+    );
+    expect(failStart.ok).toBe(true);
+    const failInt = session.serverQuizChallenges.find((c) => c.id === failStart.data!.id)!;
+    submitProductQuizAnswer(
+      session,
+      {
+        companyId: 'SPACEX',
+        challengeId: failInt.id,
+        selectedOptionIndex: (failInt.correctOptionIndex + 1) % 4,
+      },
+      { role: 'TEAM', actorId: 'SPACEX', requestId: 'pity_fail_a' }
+    );
+    expect(session.products[spxTiles[0]].active).toBe(false);
+    const spamSameRound = startProductQuizChallenge(
+      session,
+      { companyId: 'SPACEX', tileIndex: spxTiles[1] },
+      { role: 'TEAM', actorId: 'SPACEX', requestId: 'pity_spam_blocked' }
+    );
+    expect(spamSameRound.ok).toBe(false);
+    expect(spamSameRound.code).toBe('QUIZ_FAILED_THIS_ROUND');
+    // Counter was NOT lost because no product was acquired
+    expect(session.teams.SPACEX.rollsWithoutOwnProduct).toBe(3);
+    closeCurrentRound(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'pity_close_3' });
+
+    // Acquire all 4 SpaceX products one by one using the 3-roll guarantee cycle!
+    for (let idx = 0; idx < 4; idx++) {
+      // Advance drought rolls until >= 3
+      while (session.teams.SPACEX.rollsWithoutOwnProduct < 3 || session.phase !== 'INVEST') {
+        if (session.phase === 'INVEST') {
+          closeCurrentRound(session, {
+            role: 'ADMIN',
+            actorId: 'SYSTEM',
+            requestId: `pity_cycle_close_${idx}_${roundCounter}`,
+          });
+        }
+        runNonOwnRollRound(0);
+      }
+
+      const targetTile = spxTiles[idx];
+      const cashBefore = session.teams.SPACEX.cashCents;
+      const qs = startProductQuizChallenge(
+        session,
+        { companyId: 'SPACEX', tileIndex: targetTile },
+        { role: 'TEAM', actorId: 'SPACEX', requestId: `pity_win_s_${idx}` }
+      );
+      expect(qs.ok).toBe(true);
+      const qi = session.serverQuizChallenges.find((c) => c.id === qs.data!.id)!;
+      const qa = submitProductQuizAnswer(
+        session,
+        { companyId: 'SPACEX', challengeId: qi.id, selectedOptionIndex: qi.correctOptionIndex },
+        { role: 'TEAM', actorId: 'SPACEX', requestId: `pity_win_a_${idx}` }
+      );
+      expect(qa.ok).toBe(true);
+      expect(qa.data?.correct).toBe(true);
+      expect(qa.data?.challenge.status).toBe('WON_AWAITING_CODE');
+      expect(session.products[targetTile].active).toBe(false);
+      // Counter immediately resets to 0 upon answering correctly so team cannot start a 2nd product in the same round!
+      expect(session.teams.SPACEX.rollsWithoutOwnProduct).toBe(0);
+
+      const qAct = activateWonProductWithCode(
+        session,
+        {
+          companyId: 'SPACEX',
+          challengeId: qi.id,
+          code: PRODUCT_ACTIVATION_CODES_48[idx],
+        },
+        { role: 'TEAM', actorId: 'SPACEX', requestId: `pity_win_c_${idx}` }
+      );
+      expect(qAct.ok).toBe(true);
+      expect(qAct.data?.challenge.status).toBe('WON');
+      expect(session.products[targetTile].active).toBe(true);
+      expect(session.teams.SPACEX.cashCents).toBe(cashBefore); // 0 MC!
+      expect(session.teams.SPACEX.rollsWithoutOwnProduct).toBe(0);
+
+      if (idx < 3) {
+        const secondSameRound = startProductQuizChallenge(
+          session,
+          { companyId: 'SPACEX', tileIndex: spxTiles[idx + 1] },
+          { role: 'TEAM', actorId: 'SPACEX', requestId: `pity_2nd_blocked_${idx}` }
+        );
+        expect(secondSameRound.ok).toBe(false);
+        expect(secondSameRound.code).toBe('MUST_LAND_ON_TILE');
+      }
+
+      closeCurrentRound(session, {
+        role: 'ADMIN',
+        actorId: 'SYSTEM',
+        requestId: `pity_after_win_close_${idx}`,
+      });
+    }
+
+    // All 4 SpaceX products are now active -> subsequent rolls keep rollsWithoutOwnProduct at 0!
+    expect(spxTiles.every((t) => session.products[t].active)).toBe(true);
+    runNonOwnRollRound(0);
+    expect(session.teams.SPACEX.rollsWithoutOwnProduct).toBe(0);
+
+    verifySessionInvariants(session);
+  });
+
+  it('30. Global 1h30m (5400s) green countdown timer activates on game start, pauses/resumes cleanly, and persists across rounds', () => {
+    expect(GAME_DURATION_SECONDS).toBe(5400);
+    expect(formatGameCountdown(null)).toBe('1:30:00');
+    expect(formatGameCountdown(5400)).toBe('1:30:00');
+    expect(formatGameCountdown(5399)).toBe('1:29:59');
+    expect(formatGameCountdown(65)).toBe('0:01:05');
+    expect(formatGameCountdown(0)).toBe('0:00:00');
+
+    const t0 = new Date('2026-12-02T10:00:00.000Z');
+    const session = createGameSession({ now: t0 });
+    expect(session.gameStartedAt).toBeNull();
+    expect(session.gameDeadlineAt).toBeNull();
+    expect(session.gamePausedRemainingMs).toBeNull();
+
+    // Starting Round 1 activates the 1h30m global countdown
+    const tStart = new Date('2026-12-02T10:05:00.000Z');
+    startNextRound(session, {
+      role: 'ADMIN',
+      actorId: 'ADMIN',
+      requestId: 'g_r1',
+      now: tStart,
+    });
+    expect(session.gameStartedAt).toBe(tStart.toISOString());
+    expect(session.gameDeadlineAt).toBe(
+      new Date(tStart.getTime() + 5400 * 1000).toISOString()
+    );
+    expect(session.gamePausedRemainingMs).toBeNull();
+
+    // Pausing after 10 minutes freezes the remaining 1h20m (4800s) cleanly
+    const tPause = new Date(tStart.getTime() + 600 * 1000);
+    pauseSession(session, {
+      role: 'ADMIN',
+      actorId: 'ADMIN',
+      requestId: 'g_pause',
+      now: tPause,
+    });
+    expect(session.gameDeadlineAt).toBeNull();
+    expect(session.gamePausedRemainingMs).toBe(4800 * 1000);
+
+    // Resuming 5 minutes later restores the exact remaining 4800s from resume time
+    const tResume = new Date(tPause.getTime() + 300 * 1000);
+    resumeSession(session, {
+      role: 'ADMIN',
+      actorId: 'ADMIN',
+      requestId: 'g_resume',
+      now: tResume,
+    });
+    expect(session.gamePausedRemainingMs).toBeNull();
+    expect(session.gameDeadlineAt).toBe(
+      new Date(tResume.getTime() + 4800 * 1000).toISOString()
+    );
+    const deadlineAfterResume = session.gameDeadlineAt;
+
+    // Closing Round 1 and starting Round 2 keeps the same global countdown without resetting it
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'g_settle',
+      rng: () => [2, 2],
+      now: new Date(tResume.getTime() + 60 * 1000),
+    });
+    openInvestPhase(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'g_inv',
+      now: new Date(tResume.getTime() + 90 * 1000),
+    });
+    closeCurrentRound(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'g_close',
+      now: new Date(tResume.getTime() + 120 * 1000),
+    });
+    startNextRound(session, {
+      role: 'ADMIN',
+      actorId: 'ADMIN',
+      requestId: 'g_r2',
+      now: new Date(tResume.getTime() + 150 * 1000),
+    });
+    expect(session.gameStartedAt).toBe(tStart.toISOString());
+    expect(session.gameDeadlineAt).toBe(deadlineAfterResume);
+
+    // Updating maxRounds applies immediately even during an active round (and rejects < currentRoundId)
+    const tooLow = updateSessionRules(
+      session,
+      { maxRounds: 1 },
+      'Intento inválido',
+      { role: 'ADMIN', actorId: 'ADMIN', requestId: 'upd_low' }
+    );
+    expect(tooLow.ok).toBe(false);
+    expect(tooLow.code).toBe('INVALID_MAX_ROUNDS');
+
+    const updated = updateSessionRules(
+      session,
+      { maxRounds: 18, rollPhaseSeconds: 90 },
+      'Extender partida a 18 rondas',
+      { role: 'ADMIN', actorId: 'ADMIN', requestId: 'upd_ok' }
+    );
+    expect(updated.ok).toBe(true);
+    expect(session.rules.maxRounds).toBe(18);
+    expect(session.rules.rollPhaseSeconds).toBe(90);
+    expect(session.rules.version).toBeGreaterThan(1);
+  });
+});
