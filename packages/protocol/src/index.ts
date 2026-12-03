@@ -1487,7 +1487,7 @@ export interface BankInvoiceDilemma {
 export interface PublicBankInvoiceDilemma
   extends Omit<BankInvoiceDilemma, 'penaltyAmountCents' | 'reducedGainCents'> {}
 
-export type PoliceAlertKind = 'UNETHICAL_CAUGHT' | 'SERVER_HACK_DETECTED';
+export type PoliceAlertKind = 'UNETHICAL_CAUGHT' | 'SERVER_HACK_DETECTED' | 'DIRECT_FINE';
 export type PoliceAlertStatus = 'OPEN' | 'IGNORED' | 'FINED';
 
 export interface PoliceAlert {
@@ -2030,6 +2030,14 @@ export const PoliceFineIssueSchema = z.object({
   sessionId: z.string().min(1),
   requestId: z.string().min(1),
   alertId: z.string().min(1),
+  amountCents: z.number().int().positive().max(10000000),
+  reason: z.string().trim().max(240).optional(),
+});
+
+export const PoliceDirectFineSchema = z.object({
+  sessionId: z.string().min(1),
+  requestId: z.string().min(1),
+  companyId: CompanyIdSchema,
   amountCents: z.number().int().positive().max(10000000),
   reason: z.string().trim().max(240).optional(),
 });

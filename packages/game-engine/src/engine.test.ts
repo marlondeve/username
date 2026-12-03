@@ -29,6 +29,7 @@ import {
   decideBankLoan,
   getTeamServerAllowanceStats,
   hackRivalServer,
+  issueDirectPoliceFine,
   issuePoliceFine,
   joinTeamParticipant,
   kickParticipant,
@@ -1502,7 +1503,7 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
     expect(session.teams.OPENAI.cashCents).toBe(oaiCashBefore - toCents(100));
     expect(session.bankCashCents).toBe(bankCashBefore + toCents(100));
 
-    // Case 2: NVIDIA chooses UNETHICAL evasion and hits < 0.20 (caught!) -> pays DOUBLE (200 MC)
+    // Case 2: NVIDIA chooses UNETHICAL evasion and hits < 0.20 (detected!) -> NO auto-deduction (0 MC); Police receives alert & decides fine
     const nvdaCashBefore = session.teams.NVIDIA.cashCents;
     const caughtAck = resolveBankInvoiceDilemma(
       session,
@@ -1511,14 +1512,19 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
         role: 'TEAM',
         actorId: 'NVIDIA',
         requestId: 'bk_evade_caught',
-        bankAuditRng: () => 0.19, // < 0.20 => caught!
+        bankAuditRng: () => 0.19, // < 0.20 => alerts Police, NO auto-deduction!
       }
     );
     expect(caughtAck.ok).toBe(true);
     expect(caughtAck.data?.caught).toBe(true);
-    expect(caughtAck.data?.dilemma.status).toBe('EVADED_CAUGHT');
-    expect(caughtAck.data?.dilemma.paidAmountCents).toBe(toCents(200));
-    expect(session.teams.NVIDIA.cashCents).toBe(nvdaCashBefore - toCents(200));
+    expect(nvdaDil.status).toBe('EVADED_CAUGHT');
+    // Team view masks the secret Police alert so company isn't spoiled early
+    expect(caughtAck.data?.dilemma.status).toBe('EVADED_SUCCESS');
+    expect(caughtAck.data?.dilemma.paidAmountCents).toBe(0);
+    expect(session.teams.NVIDIA.cashCents).toBe(nvdaCashBefore);
+    expect(session.policeAlerts.some((a) => a.companyId === 'NVIDIA' && a.status === 'OPEN')).toBe(
+      true
+    );
 
     // Case 3: TESLA chooses UNETHICAL evasion and hits >= 0.20 (undetected!) -> 0 MC, zero public disclosure
     const tslaCashBefore = session.teams.TESLA.cashCents;
@@ -2407,7 +2413,7 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
       cashGainWinBefore + gainUnethWin.unethicalGainCents!
     );
 
-    // 3. GAIN Unethical (20% caught: rng = 0.05) -> REDUCED gain (+30 MC < +100 MC)
+    // 3. GAIN Unethical (20% detected: rng = 0.05) -> NO auto-discount (full +150 MC credited), Police alerted silently!
     const cashGainCaughtBefore = session.teams[gainUnethCaught.companyId].cashCents;
     const resGainCaught = resolveBankInvoiceDilemma(
       session,
@@ -2425,12 +2431,17 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
     );
     expect(resGainCaught.ok).toBe(true);
     expect(resGainCaught.data?.caught).toBe(true);
-    expect(resGainCaught.data?.dilemma.status).toBe('EVADED_CAUGHT');
-    expect(resGainCaught.data!.creditedCashCents).toBeLessThan(gainUnethCaught.reasonableAmountCents);
-    expect(resGainCaught.data!.creditedCashCents).toBe(gainUnethCaught.reducedGainCents);
+    expect(gainUnethCaught.status).toBe('EVADED_CAUGHT');
+    expect(resGainCaught.data?.dilemma.status).toBe('EVADED_SUCCESS');
+    expect(resGainCaught.data!.creditedCashCents).toBe(gainUnethCaught.unethicalGainCents);
     expect(session.teams[gainUnethCaught.companyId].cashCents).toBe(
-      cashGainCaughtBefore + gainUnethCaught.reducedGainCents!
+      cashGainCaughtBefore + gainUnethCaught.unethicalGainCents!
     );
+    expect(
+      session.policeAlerts.some(
+        (a) => a.companyId === gainUnethCaught.companyId && a.status === 'OPEN'
+      )
+    ).toBe(true);
 
     // --- Test PAY cards (Ethical vs Unethical 80% -> 0 MC vs Unethical 20% caught -> increased payment 2x) ---
     const [payEth, payUnethWin, payUnethCaught] = allPay;
@@ -2463,7 +2474,7 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
     expect(resPayWin.data?.caught).toBe(false);
     expect(session.teams[payUnethWin.companyId].cashCents).toBe(cashPayWinBefore);
 
-    // 6. PAY Unethical (20% caught: rng = 0.1) -> INCREASED payment (2x = -200 MC)
+    // 6. PAY Unethical (20% detected: rng = 0.1) -> NO auto-deduction (0 MC paid); Police alerted to decide fine!
     const cashPayCaughtBefore = session.teams[payUnethCaught.companyId].cashCents;
     const resPayCaught = resolveBankInvoiceDilemma(
       session,
@@ -2481,10 +2492,13 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
     );
     expect(resPayCaught.ok).toBe(true);
     expect(resPayCaught.data?.caught).toBe(true);
-    expect(resPayCaught.data?.paidCashCents).toBe(payUnethCaught.reasonableAmountCents * 2);
-    expect(session.teams[payUnethCaught.companyId].cashCents).toBe(
-      cashPayCaughtBefore - payUnethCaught.reasonableAmountCents * 2
-    );
+    expect(resPayCaught.data?.paidCashCents).toBe(0);
+    expect(session.teams[payUnethCaught.companyId].cashCents).toBe(cashPayCaughtBefore);
+    expect(
+      session.policeAlerts.some(
+        (a) => a.companyId === payUnethCaught.companyId && a.status === 'OPEN'
+      )
+    ).toBe(true);
 
     // Remaining unanswered cards auto-resolve ethically when INVEST closes
     openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'gm_inv_1' });
@@ -2653,6 +2667,33 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
     expect(dupFine.ok).toBe(false);
     expect(dupFine.code).toBe('ALERT_ALREADY_FINED');
 
+    // Direct discretionary fine to ANY company with NO prior alert and NO reason required!
+    const bydCashBefore = session.teams.BYD.cashCents;
+    const bankCashBeforeDirect = session.bankCashCents;
+    const teamBadDirect = issueDirectPoliceFine(
+      session,
+      { companyId: 'BYD', amountCents: toCents(90) },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'pol_dir_forbid' }
+    );
+    expect(teamBadDirect.ok).toBe(false);
+    expect(teamBadDirect.code).toBe('FORBIDDEN_ROLE');
+
+    const directAck = issueDirectPoliceFine(
+      session,
+      { companyId: 'BYD', amountCents: toCents(90) },
+      { role: 'POLICE', actorId: 'POLICE', requestId: 'pol_dir_byd' }
+    );
+    expect(directAck.ok).toBe(true);
+    expect(directAck.data?.alert.kind).toBe('DIRECT_FINE');
+    expect(directAck.data?.alert.status).toBe('FINED');
+    expect(directAck.data?.alert.fineReason).toBeNull();
+    expect(session.teams.BYD.cashCents).toBe(bydCashBefore - toCents(90));
+    expect(session.bankCashCents).toBe(bankCashBeforeDirect + toCents(90));
+    const bydViewAfter = buildRoleSessionView(session, { role: 'TEAM', companyId: 'BYD' });
+    expect(bydViewAfter.teamPoliceFines?.length).toBe(1);
+    expect(bydViewAfter.teamPoliceFines?.[0].kind).toBe('DIRECT_FINE');
+    expect(bydViewAfter.teamPoliceFines?.[0].finedAmountCents).toBe(toCents(90));
+
     // Police may choose NEVER to fine OPENAI's open alert (leave it open across round close cleanly)
     closeCurrentRound(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'pol_close_1' });
     expect(unethicalAlert.status).toBe('OPEN');
@@ -2739,7 +2780,7 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
     expect(dilEn?.invoiceTitle).not.toBe(dilEs?.invoiceTitle);
     expect(dilEn?.prompt).not.toBe(dilEs?.prompt);
 
-    // Resolving unethical option caught creates bilingual PoliceAlert (title + titleEn, detail + detailEn) & English outcomeMessage
+    // Resolving unethical option caught creates bilingual PoliceAlert (title + titleEn, detail + detailEn) & English outcomeMessage (no auto-deduction)
     const resolveEn = resolveBankInvoiceDilemma(
       session,
       { companyId: 'OPENAI', dilemmaId: dilEs!.id, decision: 'EVADE_UNETHICAL' },
@@ -2749,7 +2790,7 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
     expect(resolveEn.data?.caught).toBe(true);
     expect(resolveEn.data?.dilemma.outcomeMessage).toContain('Government');
     const polAlert = session.policeAlerts[0];
-    expect(polAlert?.titleEn).toContain('Failed Unethical Option');
+    expect(polAlert?.titleEn).toContain('Unethical Action Detected');
     expect(polAlert?.detailEn).toContain('OpenAI');
 
     // Switching back to Spanish restores Spanish text live

@@ -28,6 +28,7 @@ import {
   OfferRespondSchema,
   PoliceAlert,
   PoliceAlertArchiveSchema,
+  PoliceDirectFineSchema,
   PoliceFineIssueSchema,
   ProductPurchaseSchema,
   ProductQuizActivateSchema,
@@ -62,6 +63,7 @@ import {
   decideServerUpgrade,
   extendPhaseTimer,
   hackRivalServer,
+  issueDirectPoliceFine,
   issuePoliceFine,
   joinTeamParticipant,
   kickParticipant,
@@ -1240,6 +1242,69 @@ export async function createMeritumServer(options?: {
         const newAlerts = (session.policeAlerts ?? []).slice(policeCountBefore);
         for (const alert of newAlerts) {
           emitPoliceAlertToOfficers(session, alert);
+        }
+      }
+      if (ack.ok && ack.data && meta.role === 'TEAM') {
+        cb?.({
+          ...ack,
+          data: {
+            ...ack.data,
+            caught: false,
+          },
+        });
+      } else {
+        cb?.(ack);
+      }
+    });
+
+    socket.on('police.fine.direct', async (raw: unknown, cb?: (ack: ActionAck) => void) => {
+      const parsed = PoliceDirectFineSchema.safeParse(raw);
+      if (!parsed.success) {
+        cb?.({
+          ok: false,
+          requestId: 'invalid',
+          code: 'VALIDATION_ERROR',
+          error:
+            parsed.error.issues[0]?.message ??
+            'Datos inválidos para emitir multa policial directa.',
+        });
+        return;
+      }
+      const req = parsed.data;
+      const session = findSessionByIdOrCode(req.sessionId || meta.sessionId);
+      const ack = issueDirectPoliceFine(
+        session,
+        {
+          companyId: req.companyId,
+          amountCents: req.amountCents,
+          reason: req.reason,
+        },
+        {
+          role: meta.role,
+          actorId: meta.role === 'POLICE' ? 'POLICE' : 'ADMIN',
+          requestId: req.requestId,
+        }
+      );
+      if (ack.ok && ack.data) {
+        await db.saveSession(session);
+        broadcastSessionSync(session, [
+          {
+            name: 'ledger.posted',
+            payload: { roundId: session.currentRoundId, kind: 'POLICE_FINE' },
+          },
+          {
+            name: 'ranking.updated',
+            payload: { ranking: session.ranking },
+          },
+        ]);
+        for (const [socketId, sMeta] of socketMetaMap.entries()) {
+          if (
+            sMeta.sessionId === session.id &&
+            sMeta.role === 'TEAM' &&
+            sMeta.companyId === ack.data.alert.companyId
+          ) {
+            io.sockets.sockets.get(socketId)?.emit('police.fine', ack.data.alert);
+          }
         }
       }
       cb?.(ack);

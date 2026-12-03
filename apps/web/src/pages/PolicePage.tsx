@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   COMPANIES,
+  COMPANY_IDS,
+  CompanyId,
   PoliceAlert,
   formatGameCountdown,
   toCents,
@@ -12,7 +14,7 @@ import { soundFX } from '../sound.js';
 import { withBase } from '../basePath.js';
 import { useI18n } from '../i18n.js';
 
-type PoliceTab = 'OPEN' | 'IGNORED' | 'FINED';
+type PoliceTab = 'OPEN' | 'DIRECT' | 'IGNORED' | 'FINED';
 
 const FINE_PRESETS = ['50', '100', '150', '200', '300'] as const;
 
@@ -55,6 +57,12 @@ export const PolicePage: React.FC = () => {
   const [fineAmounts, setFineAmounts] = useState<Record<string, string>>({});
   const [fineReasons, setFineReasons] = useState<Record<string, string>>({});
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+
+  // Direct discretionary fine (any company, no prior alert or reason required)
+  const [directCompanyId, setDirectCompanyId] = useState<CompanyId>('OPENAI');
+  const [directAmount, setDirectAmount] = useState<string>('100');
+  const [directReason, setDirectReason] = useState<string>('');
+  const [directSubmitting, setDirectSubmitting] = useState<boolean>(false);
 
   // Instant popup queue when a brand-new detection arrives live
   const [popupAlertId, setPopupAlertId] = useState<string | null>(null);
@@ -140,8 +148,8 @@ export const PolicePage: React.FC = () => {
 
           <p className="mt-3 text-xs leading-relaxed text-slate-300">
             {tr(
-              'Recibe alertas en vivo cuando una empresa falle una opción poco ética o sea detectada al hackear un servidor, y decide libremente el monto y el momento de cobrar multas obligatorias.',
-              'Receive live alerts whenever a company fails an unethical choice or is caught hacking a server, and freely decide the amount and timing of mandatory fines.'
+              'Recibe alertas en vivo cuando una empresa cometa una acción poco ética o sea detectada al hackear un servidor (sin descuento automático), y emite multas obligatorias desde alertas o directamente a cualquier empresa.',
+              'Receive live alerts when a company takes an unethical action or is caught hacking a server (no automatic deduction), and issue mandatory fines from alerts or directly to any company.'
             )}
           </p>
 
@@ -249,6 +257,54 @@ export const PolicePage: React.FC = () => {
       }
     } finally {
       setSubmittingId(null);
+    }
+  };
+
+  const handleDirectFine = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (directSubmitting) return;
+    const rawMc = Number(directAmount);
+    if (!Number.isFinite(rawMc) || rawMc <= 0) {
+      setLastError(
+        tr(
+          'Ingresa un monto de multa válido mayor a 0 MC.',
+          'Enter a valid fine amount greater than 0 MC.'
+        )
+      );
+      return;
+    }
+    setDirectSubmitting(true);
+    setLastError(null);
+    try {
+      const ack = await emitAction<{
+        alert: PoliceAlert;
+        paidCashCents: number;
+        unpaidReceivableCents: number;
+      }>('police.fine.direct', {
+        companyId: directCompanyId,
+        amountCents: toCents(rawMc),
+        reason: directReason.trim() || undefined,
+      });
+      if (ack.ok && ack.data) {
+        const compName = COMPANIES[directCompanyId].shortName;
+        setDirectReason('');
+        setStatusMsg(
+          tr(
+            `⚖️ Multa directa obligatoria de ${tMc(toCents(rawMc))} aplicada a ${compName}.${
+              ack.data.unpaidReceivableCents > 0
+                ? ` (Efectivo: ${tMc(ack.data.paidCashCents)} • Mora: ${tMc(ack.data.unpaidReceivableCents)})`
+                : ''
+            }`,
+            `⚖️ Direct mandatory fine of ${tMc(toCents(rawMc))} issued to ${compName}.${
+              ack.data.unpaidReceivableCents > 0
+                ? ` (Cash: ${tMc(ack.data.paidCashCents)} • Arrears: ${tMc(ack.data.unpaidReceivableCents)})`
+                : ''
+            }`
+          )
+        );
+      }
+    } finally {
+      setDirectSubmitting(false);
     }
   };
 
@@ -554,8 +610,8 @@ export const PolicePage: React.FC = () => {
                 </div>
                 <p className="mt-1 text-xs text-slate-400 leading-relaxed">
                   {tr(
-                    'Aún no hay detecciones pendientes. Aquí saltará una alerta automática cada vez que una empresa falle una opción poco ética o sea detectada (20%) hackeando un servidor.',
-                    'No pending detections yet. An automatic alert will pop up here whenever a company fails an unethical choice or is caught (20%) hacking a server.'
+                    'Aún no hay detecciones pendientes. Aquí saltará una alerta automática cuando una empresa sea detectada en una acción poco ética o hackeo de servidor (20%), sin descuentos automáticos. También puedes usar la pestaña ⚖️ Multar para sancionar directamente a cualquier empresa.',
+                    'No pending detections yet. An automatic alert will pop up here whenever a company is detected on an unethical move or server hack (20%), with no automatic deductions. You can also use the ⚖️ Direct tab to fine any company directly.'
                   )}
                 </p>
               </div>
@@ -563,6 +619,139 @@ export const PolicePage: React.FC = () => {
               openAlerts.map((a) => renderAlertCard(a, false))
             )}
           </>
+        )}
+
+        {activeTab === 'DIRECT' && (
+          <form
+            onSubmit={handleDirectFine}
+            data-testid="police-direct-fine-form"
+            className="rounded-2xl border border-amber-400/50 bg-slate-900/90 p-3.5 space-y-3 shadow-lg"
+          >
+            <div>
+              <div className="font-display text-xs font-black uppercase text-amber-300">
+                {tr('⚖️ Multa Directa a Cualquier Empresa', '⚖️ Direct Fine to Any Company')}
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-300 leading-snug">
+                {tr(
+                  'Emite una multa obligatoria al instante a cualquier corporación, sin necesidad de alerta previa ni motivo obligatorio.',
+                  'Issue an instant mandatory fine to any corporation — no prior alert or reason required.'
+                )}
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-bold uppercase text-slate-400">
+                {tr('1. Selecciona la Empresa', '1. Select Target Company')}
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {COMPANY_IDS.map((cid) => {
+                  const comp = COMPANIES[cid];
+                  const team = sessionView.teams[cid];
+                  const selected = directCompanyId === cid;
+                  return (
+                    <button
+                      key={cid}
+                      type="button"
+                      data-testid={`police-direct-company-${cid}`}
+                      onClick={() => setDirectCompanyId(cid)}
+                      className={`flex items-center justify-between gap-1.5 rounded-xl border px-2 py-2 text-left transition-all ${
+                        selected
+                          ? 'border-rose-400 bg-rose-500/20 text-white shadow-sm shadow-rose-500/30'
+                          : 'border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <CompanyLogo companyId={cid} size="xs" />
+                        <span className="truncate text-[11px] font-extrabold">{comp.shortName}</span>
+                      </span>
+                      <span className="shrink-0 text-right leading-none">
+                        <span className="block font-mono-num text-[10px] font-bold text-emerald-300">
+                          {tMc(team?.cashCents ?? 0, false)}
+                        </span>
+                        {team?.inDefault && (
+                          <span className="text-[8px] font-black uppercase text-rose-400">
+                            {tr('MORA', 'DUE')}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase text-slate-400">
+                <span>{tr('2. Define el Monto (MC)', '2. Set Fine Amount (MC)')}</span>
+                <span className="font-mono-num text-emerald-300">
+                  {COMPANIES[directCompanyId].shortName}:{' '}
+                  {tMc(sessionView.teams[directCompanyId]?.cashCents ?? 0)}
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-1">
+                {FINE_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setDirectAmount(preset)}
+                    className={`rounded-lg border py-1.5 font-mono-num text-[11px] font-black transition-colors ${
+                      directAmount === preset
+                        ? 'border-rose-400 bg-rose-500/25 text-white'
+                        : 'border-slate-700 bg-slate-950/80 text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  data-testid="police-direct-amount-input"
+                  type="number"
+                  min={1}
+                  step={10}
+                  value={directAmount}
+                  onChange={(e) => setDirectAmount(e.target.value)}
+                  className="w-28 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono-num text-sm font-black text-white"
+                  placeholder="MC"
+                />
+                <input
+                  data-testid="police-direct-reason-input"
+                  type="text"
+                  maxLength={200}
+                  value={directReason}
+                  onChange={(e) => setDirectReason(e.target.value)}
+                  placeholder={tr(
+                    'Motivo opcional (puedes dejarlo vacío)',
+                    'Optional reason (can leave blank)'
+                  )}
+                  className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white placeholder:text-slate-500"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              data-testid="police-direct-fine-submit"
+              disabled={!canIssueFineNow || directSubmitting}
+              className="w-full rounded-xl bg-gradient-to-r from-rose-600 to-red-600 py-3 text-xs font-black text-white shadow-lg shadow-rose-950/40 hover:from-rose-500 hover:to-red-500 disabled:opacity-45"
+            >
+              {directSubmitting
+                ? tr('Emitiendo multa...', 'Issuing fine...')
+                : tr(
+                    `⚖️ Multar a ${COMPANIES[directCompanyId].shortName} (${directAmount || '0'} MC)`,
+                    `⚖️ Fine ${COMPANIES[directCompanyId].shortName} (${directAmount || '0'} MC)`
+                  )}
+            </button>
+            {!canIssueFineNow && (
+              <div className="text-center text-[10px] text-amber-300">
+                {tr(
+                  'Las multas se habilitan cuando la partida está en curso (fuera de Lobby/Pausa).',
+                  'Fines are enabled while a match is actively running (not in Lobby/Paused).'
+                )}
+              </div>
+            )}
+          </form>
         )}
 
         {activeTab === 'IGNORED' && (
@@ -607,8 +796,13 @@ export const PolicePage: React.FC = () => {
                         -{tMc(a.finedAmountCents ?? 0)}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-300">
-                      {a.fineReason || getAlertTitle(a)}
+                    <div className="text-[11px] text-slate-300 flex items-center gap-1.5 flex-wrap">
+                      {a.kind === 'DIRECT_FINE' && (
+                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase text-amber-300 border border-amber-400/40">
+                          {tr('Directa', 'Direct')}
+                        </span>
+                      )}
+                      <span>{a.fineReason || getAlertTitle(a)}</span>
                     </div>
                     <div className="flex items-center justify-between font-mono-num text-[10px] text-slate-400">
                       <span>
@@ -632,12 +826,13 @@ export const PolicePage: React.FC = () => {
       </main>
 
       {/* MOBILE BOTTOM NAV */}
-      <nav className="shrink-0 grid grid-cols-3 border-t border-slate-800 bg-slate-950/95 px-2 py-1.5 gap-1.5">
+      <nav className="shrink-0 grid grid-cols-4 border-t border-slate-800 bg-slate-950/95 px-1.5 py-1.5 gap-1">
         {(
           [
             ['OPEN', tr('🚨 Alertas', '🚨 Alerts'), openAlerts.length],
-            ['IGNORED', tr('🗂 Archivadas', '🗂 Archived'), ignoredAlerts.length],
-            ['FINED', tr('✅ Multadas', '✅ Fined'), finedAlerts.length],
+            ['DIRECT', tr('⚖️ Multar', '⚖️ Direct'), null],
+            ['IGNORED', tr('🗂 Archivo', '🗂 Archive'), ignoredAlerts.length],
+            ['FINED', tr('✅ Multas', '✅ Fined'), finedAlerts.length],
           ] as const
         ).map(([tabKey, label, count]) => (
           <button
@@ -645,16 +840,20 @@ export const PolicePage: React.FC = () => {
             type="button"
             data-testid={`police-tab-${tabKey}`}
             onClick={() => setActiveTab(tabKey)}
-            className={`flex items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-black transition-colors ${
+            className={`flex items-center justify-center gap-1 rounded-xl py-2 px-1 text-[10px] font-black transition-colors ${
               activeTab === tabKey
-                ? 'bg-blue-600/30 text-blue-200 border border-blue-400/60'
+                ? tabKey === 'DIRECT'
+                  ? 'bg-rose-600/30 text-rose-200 border border-rose-400/60'
+                  : 'bg-blue-600/30 text-blue-200 border border-blue-400/60'
                 : 'bg-slate-900/70 text-slate-400 border border-transparent'
             }`}
           >
-            <span>{label}</span>
-            <span className="rounded-full bg-slate-950/80 px-1.5 py-[1px] font-mono-num text-[9px]">
-              {count}
-            </span>
+            <span className="truncate">{label}</span>
+            {count !== null && (
+              <span className="rounded-full bg-slate-950/80 px-1.5 py-[1px] font-mono-num text-[9px]">
+                {count}
+              </span>
+            )}
           </button>
         ))}
       </nav>

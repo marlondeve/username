@@ -989,13 +989,6 @@ export const PlayPage: React.FC = () => {
                 `${cIcon} Ethical gain secured at ${cLabel}: +${tMc(gained)}.`
               )
             );
-          } else if (resDil.status === 'EVADED_CAUGHT') {
-            setFeedbackMsg(
-              tr(
-                `🚨 ¡Salió mal en ${cLabel}! Tu ganancia se redujo a solo +${tMc(gained)}.`,
-                `🚨 Backfired at ${cLabel}! Your gain was reduced to only +${tMc(gained)}.`
-              )
-            );
           } else {
             setFeedbackMsg(
               tr(
@@ -1011,18 +1004,11 @@ export const PlayPage: React.FC = () => {
               `${cIcon} Ethical payment completed at ${cLabel} (${tMc(resDil.paidAmountCents)}).`
             )
           );
-        } else if (resDil.status === 'EVADED_CAUGHT') {
-          setFeedbackMsg(
-            tr(
-              `🚨 ¡Salió mal en ${cLabel}! Pago aumentado: -${tMc(resDil.paidAmountCents)}.`,
-              `🚨 Backfired at ${cLabel}! Increased payment: -${tMc(resDil.paidAmountCents)}.`
-            )
-          );
         } else {
           setFeedbackMsg(
             tr(
-              `🕶 Pago evadido sin detección en ${cLabel} (0 MC).`,
-              `🕶 Payment evaded undetected at ${cLabel} (0 MC).`
+              `🕶 Pago evadido en ${cLabel} (0 MC).`,
+              `🕶 Payment evaded at ${cLabel} (0 MC).`
             )
           );
         }
@@ -4096,14 +4082,10 @@ export const PlayPage: React.FC = () => {
                         {isGainCard
                           ? activeBankDilemma.status === 'PAID_ETHICAL'
                             ? tr('✅ GANANCIA ÉTICA ACREDITADA', '✅ ETHICAL GAIN CREDITED')
-                            : activeBankDilemma.status === 'EVADED_CAUGHT'
-                              ? tr('🚨 ¡SALIÓ MAL! GANANCIA REDUCIDA', '🚨 BACKFIRED! REDUCED GAIN')
-                              : tr('🕶 GANANCIA MAYOR OBTENIDA', '🕶 HIGHER GAIN EARNED')
+                            : tr('🕶 GANANCIA MAYOR OBTENIDA', '🕶 HIGHER GAIN EARNED')
                           : activeBankDilemma.status === 'PAID_ETHICAL'
                             ? tr('✅ PAGO ÉTICO REGISTRADO', '✅ ETHICAL PAYMENT RECORDED')
-                            : activeBankDilemma.status === 'EVADED_CAUGHT'
-                              ? tr('🚨 ¡SALIÓ MAL! AUMENTO EN EL PAGO', '🚨 BACKFIRED! INCREASED PAYMENT')
-                              : tr('🕶 PAGO EVADIDO SIN CONSECUENCIAS', '🕶 PAYMENT EVADED UNDETECTED')}
+                            : tr('🕶 PAGO EVADIDO (0 MC)', '🕶 PAYMENT EVADED (0 MC)')}
                       </div>
                       <div className="mt-1 text-xs font-semibold">
                         {isEn && activeBankDilemma.outcomeMessageEn
@@ -4153,7 +4135,9 @@ export const PlayPage: React.FC = () => {
               </span>
               <div className="min-w-0 leading-tight">
                 <div className="font-display text-[11px] font-black uppercase text-rose-300">
-                  {tr('¡DETECTADO POR LA POLICÍA!', 'DETECTED BY POLICE!')}
+                  {unseenPoliceFine.kind === 'DIRECT_FINE'
+                    ? tr('⚖️ MULTA DIRECTA DE LA POLICÍA', '⚖️ DIRECT POLICE FINE')
+                    : tr('¡DETECTADO POR LA POLICÍA!', 'DETECTED BY POLICE!')}
                 </div>
                 <div className="text-sm font-black text-white truncate">
                   {tr('Multa Obligatoria Aplicada', 'Mandatory Fine Applied')}

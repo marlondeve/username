@@ -538,6 +538,28 @@ describe('Meritum Server — PostgreSQL Persistence, Logos & 12-Team Integration
       expect(fineNotice.id).toBe('pol_ws_test_1');
       expect(fineNotice.finedAmountCents).toBe(toCents(120));
       expect(real.teams.OPENAI.cashCents).toBe(toCents(880));
+
+      // Police can also issue a DIRECT discretionary fine to OPENAI with NO prior alert and NO reason!
+      const oaiReceivedDirect = new Promise<{ kind: string; finedAmountCents: number }>((resolve) => {
+        oaiSock.once('police.fine', (payload) => resolve(payload));
+      });
+      const directAck = await new Promise<{ ok: boolean }>((resolve) => {
+        policeSock.emit(
+          'police.fine.direct',
+          {
+            sessionId: real.id,
+            requestId: 'ws_pol_direct_1',
+            companyId: 'OPENAI',
+            amountCents: toCents(80),
+          },
+          (ack: { ok: boolean }) => resolve(ack)
+        );
+      });
+      expect(directAck.ok).toBe(true);
+      const directNotice = await oaiReceivedDirect;
+      expect(directNotice.kind).toBe('DIRECT_FINE');
+      expect(directNotice.finedAmountCents).toBe(toCents(80));
+      expect(real.teams.OPENAI.cashCents).toBe(toCents(800));
     } finally {
       for (const s of sockets) {
         s.disconnect();

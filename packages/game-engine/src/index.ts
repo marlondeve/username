@@ -2261,9 +2261,14 @@ export function activateWonProductWithCode(
 
 function toPublicBankDilemma(
   d: BankInvoiceDilemma,
-  lang: AppLanguage = 'es'
+  lang: AppLanguage = 'es',
+  maskPoliceDetection = false
 ): PublicBankInvoiceDilemma {
-  const { penaltyAmountCents: _hiddenPenalty, reducedGainCents: _hiddenReduced, ...pub } = d;
+  const { penaltyAmountCents: _hiddenPenalty, reducedGainCents: _hiddenReduced, ...rawPub } = d;
+  const pub: PublicBankInvoiceDilemma =
+    maskPoliceDetection && rawPub.status === 'EVADED_CAUGHT'
+      ? { ...rawPub, status: 'EVADED_SUCCESS' }
+      : rawPub;
   if (lang !== 'en') return pub;
   const tpl = findCornerDilemmaTemplate(d.scenarioId, d.invoiceTitle);
   if (!tpl) {
@@ -2286,10 +2291,10 @@ function toPublicBankDilemma(
  * Resolves a pending corner ethics card dilemma (BANK, GOVERNMENT, or MARKET):
  * - PAY cards:
  *    - PAY_ETHICAL: pays the fair baseline amount cleanly to BANK
- *    - EVADE_UNETHICAL: 20% hidden risk of detection -> increased payment (2x); 80% -> pays 0 MC
+ *    - EVADE_UNETHICAL: pays 0 MC (NO automatic engine penalty/deduction); hidden 20% probability notifies Police to decide whether & how much to fine
  * - GAIN cards:
  *    - PAY_ETHICAL: receives guaranteed fair gain from BANK
- *    - EVADE_UNETHICAL: 20% hidden risk of failing -> severely reduced gain (30% base); 80% -> higher gain (150% base)
+ *    - EVADE_UNETHICAL: receives full boosted gain (NO automatic engine discount); hidden 20% probability notifies Police to decide whether & how much to fine
  */
 export function resolveBankInvoiceDilemma(
   session: GameSession,
@@ -2468,31 +2473,31 @@ export function resolveBankInvoiceDilemma(
         createdAt,
       });
     } else {
-      // Hidden 20% probability that the unethical shortcut fails and severely reduces the gain!
+      // Hidden 20% probability of alerting Police; NO automatic discount/deduction by the engine!
+      // The Police decides whether to fine the company and defines the MC amount.
       const auditRoll = (ctx.bankAuditRng ?? defaultCryptoUnitRng)();
       caught = auditRoll < BANK_EVASION_DETECTION_PROBABILITY;
       const targetUnethicalGain =
         dilemma.unethicalGainCents ?? calculateUnethicalGainCents(dilemma.reasonableAmountCents);
-      const reducedGain =
-        dilemma.reducedGainCents ?? calculateReducedGainCents(dilemma.reasonableAmountCents);
+
+      const desc = `${cornerLabel} (${dilemma.invoiceTitle}): ${COMPANIES[params.companyId].name} obtuvo ganancia ampliada de +${formatMC(targetUnethicalGain)}`;
+      creditCompanyFromBank(targetUnethicalGain, `corner_gain_uneth_${dilemma.id}`, desc);
+      creditedCashCents = targetUnethicalGain;
+      dilemma.status = caught ? 'EVADED_CAUGHT' : 'EVADED_SUCCESS';
+      dilemma.paidAmountCents = 0;
+      dilemma.netDeltaCents = targetUnethicalGain;
+      dilemma.outcomeMessage = `Operación registrada en ${cornerLabel}. Obtuviste una ganancia ampliada de +${formatMC(targetUnethicalGain)}.`;
+      dilemma.outcomeMessageEn = `Operation recorded at ${cornerLabelEn}. You earned a boosted gain of +${formatMC(targetUnethicalGain, true, 'en')}.`;
 
       if (caught) {
-        const desc = `${cornerLabel} (${dilemma.invoiceTitle}): maniobra no ética detectada a ${COMPANIES[params.companyId].name} — ganancia reducida a +${formatMC(reducedGain)}`;
-        creditCompanyFromBank(reducedGain, `corner_gain_red_${dilemma.id}`, desc);
-        creditedCashCents = reducedGain;
-        dilemma.status = 'EVADED_CAUGHT';
-        dilemma.paidAmountCents = 0;
-        dilemma.netDeltaCents = reducedGain;
-        dilemma.outcomeMessage = `¡Salió mal en ${cornerLabel}! La jugada no ética fue descubierta y tu ganancia se redujo a solo +${formatMC(reducedGain)} (en lugar de +${formatMC(targetUnethicalGain)}).`;
-        dilemma.outcomeMessageEn = `Backfired at ${cornerLabelEn}! Your unethical shortcut was caught and your gain was slashed to only +${formatMC(reducedGain, true, 'en')} (instead of +${formatMC(targetUnethicalGain, true, 'en')}).`;
-
         appendEvent(session, {
-          type: 'corner.dilemma.gainReduced',
+          type: 'corner.dilemma.gainUnethical',
           title: `🚨 Maniobra Detectada (${cornerLabel}) — ${COMPANIES[params.companyId].name}`,
-          titleEn: `🚨 Unethical Move Caught (${cornerLabelEn}) — ${COMPANIES[params.companyId].name}`,
-          detail: `La opción no ética de ${COMPANIES[params.companyId].name} salió mal en ${cornerLabel}: su ganancia se redujo a +${formatMC(reducedGain)}.`,
-          detailEn: `${COMPANIES[params.companyId].name}'s unethical move backfired at ${cornerLabelEn}: gain reduced to +${formatMC(reducedGain, true, 'en')}.`,
+          titleEn: `🚨 Unethical Move Flagged (${cornerLabelEn}) — ${COMPANIES[params.companyId].name}`,
+          detail: `${COMPANIES[params.companyId].name} realizó una maniobra no ética en ${cornerLabel} (+${formatMC(targetUnethicalGain)} sin descuento automático); alerta enviada a Policía.`,
+          detailEn: `${COMPANIES[params.companyId].name} used an unethical shortcut at ${cornerLabelEn} (+${formatMC(targetUnethicalGain, true, 'en')} with no automatic deduction); alert sent to Police.`,
           actorId: params.companyId,
+          public: false,
           createdAt,
         });
 
@@ -2505,10 +2510,10 @@ export function resolveBankInvoiceDilemma(
           kind: 'UNETHICAL_CAUGHT',
           sourceCorner: cornerTheme,
           tileIndex: dilemma.tileIndex,
-          title: `🚨 Opción Poco Ética Fallida (${cornerLabel})`,
-          titleEn: `🚨 Failed Unethical Option (${cornerLabelEn})`,
-          detail: `${COMPANIES[params.companyId].name} falló una opción no ética en ${cornerLabel} ("${dilemma.invoiceTitle}"). Su ganancia fue recortada a +${formatMC(reducedGain)}.`,
-          detailEn: `${COMPANIES[params.companyId].name} failed an unethical option at ${cornerLabelEn} ("${dilemmaTitleEn}"). Gain was slashed to +${formatMC(reducedGain, true, 'en')}.`,
+          title: `🚨 Acción Poco Ética Detectada (${cornerLabel})`,
+          titleEn: `🚨 Unethical Action Detected (${cornerLabelEn})`,
+          detail: `${COMPANIES[params.companyId].name} eligió la opción no ética en ${cornerLabel} ("${dilemma.invoiceTitle}") y cobró +${formatMC(targetUnethicalGain)} sin descuento automático. Decide si multarla y el monto.`,
+          detailEn: `${COMPANIES[params.companyId].name} chose the unethical option at ${cornerLabelEn} ("${dilemmaTitleEn}") and collected +${formatMC(targetUnethicalGain, true, 'en')} with no automatic deduction. Decide whether to fine them and set the amount.`,
           status: 'OPEN',
           finedAmountCents: null,
           paidCashCents: 0,
@@ -2520,15 +2525,6 @@ export function resolveBankInvoiceDilemma(
           createdAt,
         });
       } else {
-        const desc = `${cornerLabel} (${dilemma.invoiceTitle}): ${COMPANIES[params.companyId].name} obtuvo ganancia ampliada de +${formatMC(targetUnethicalGain)}`;
-        creditCompanyFromBank(targetUnethicalGain, `corner_gain_uneth_${dilemma.id}`, desc);
-        creditedCashCents = targetUnethicalGain;
-        dilemma.status = 'EVADED_SUCCESS';
-        dilemma.paidAmountCents = 0;
-        dilemma.netDeltaCents = targetUnethicalGain;
-        dilemma.outcomeMessage = `La maniobra pasó desapercibida en ${cornerLabel}. Obtuviste una ganancia mayor de +${formatMC(targetUnethicalGain)}.`;
-        dilemma.outcomeMessageEn = `The shortcut went undetected at ${cornerLabelEn}. You earned a boosted gain of +${formatMC(targetUnethicalGain, true, 'en')}.`;
-
         appendEvent(session, {
           type: 'corner.dilemma.gainUnethical',
           title: `${cornerIcon} Ganancia Ampliada (${cornerLabel}) — ${COMPANIES[params.companyId].name}`,
@@ -2581,47 +2577,32 @@ export function resolveBankInvoiceDilemma(
       createdAt,
     });
   } else {
-    // Hidden 20% probability of detection -> increased payment (2x)!
+    // Hidden 20% probability of alerting Police; NO automatic deduction (0 MC charged by engine)!
+    // The Police decides whether to fine the company and defines the MC amount.
     const auditRoll = (ctx.bankAuditRng ?? defaultCryptoUnitRng)();
     caught = auditRoll < BANK_EVASION_DETECTION_PROBABILITY;
 
-    if (caught) {
-      const penalty = dilemma.penaltyAmountCents;
-      const desc = `Sanción ${cornerLabel} (${dilemma.invoiceTitle}): evasión detectada a ${COMPANIES[params.companyId].name} — pago aumentado a ${formatMC(penalty)}`;
-      const settled = settleMandatoryObligation(session, {
-        roundId: dilemma.roundId,
-        phase: session.phase,
-        idempotencyKey: `bank_dilemma_pen_${dilemma.id}`,
-        debtorId: params.companyId,
-        beneficiaryId: 'BANK',
-        amountCents: penalty,
-        kind: 'BANK_INVOICE_PENALTY',
-        receivableCategory: 'BANK_PENALTY',
-        tileIndex: dilemma.tileIndex,
-        description: desc,
-        createdAt,
-      });
-      paidCashCents = settled.paidCashCents;
-      unpaidReceivableCents = settled.unpaidReceivableCents;
-      dilemma.status = 'EVADED_CAUGHT';
-      dilemma.paidAmountCents = penalty;
-      dilemma.netDeltaCents = -penalty;
-      dilemma.outcomeMessage =
-        cornerTheme === 'BANK'
-          ? `¡Control bancario activado! Se detectó la ocultación de la factura y debes pagar el doble: ${formatMC(penalty)}.`
-          : `¡Salió mal en ${cornerLabel}! Detectaron la evasión y tu pago aumentó al doble: ${formatMC(penalty)}.`;
-      dilemma.outcomeMessageEn =
-        cornerTheme === 'BANK'
-          ? `Bank audit triggered! Invoice concealment was detected and you must pay double: ${formatMC(penalty, true, 'en')}.`
-          : `Backfired at ${cornerLabelEn}! Evasion was caught and your payment doubled to ${formatMC(penalty, true, 'en')}.`;
+    dilemma.status = caught ? 'EVADED_CAUGHT' : 'EVADED_SUCCESS';
+    dilemma.paidAmountCents = 0;
+    dilemma.netDeltaCents = 0;
+    dilemma.outcomeMessage =
+      cornerTheme === 'BANK'
+        ? `Operación registrada sin cobro inmediato. Evitaste el pago de ${formatMC(dilemma.reasonableAmountCents)} (0 MC).`
+        : `Operación registrada en ${cornerLabel} sin cobro inmediato. Evitaste el pago de ${formatMC(dilemma.reasonableAmountCents)} (0 MC).`;
+    dilemma.outcomeMessageEn =
+      cornerTheme === 'BANK'
+        ? `Operation recorded with no immediate charge. You avoided paying ${formatMC(dilemma.reasonableAmountCents, true, 'en')} (0 MC).`
+        : `Operation recorded at ${cornerLabelEn} with no immediate charge. You avoided paying ${formatMC(dilemma.reasonableAmountCents, true, 'en')} (0 MC).`;
 
+    if (caught) {
       appendEvent(session, {
         type: 'bank.dilemma.caught',
         title: `🚨 Evasión Detectada (${cornerLabel}) — ${COMPANIES[params.companyId].name}`,
-        titleEn: `🚨 Evasion Caught (${cornerLabelEn}) — ${COMPANIES[params.companyId].name}`,
-        detail: `${COMPANIES[params.companyId].name} fue sancionada en ${cornerLabel} con pago aumentado (${formatMC(penalty)}).`,
-        detailEn: `${COMPANIES[params.companyId].name} was penalized at ${cornerLabelEn} with a doubled charge (${formatMC(penalty, true, 'en')}).`,
+        titleEn: `🚨 Evasion Flagged (${cornerLabelEn}) — ${COMPANIES[params.companyId].name}`,
+        detail: `${COMPANIES[params.companyId].name} evadió un pago de ${formatMC(dilemma.reasonableAmountCents)} en ${cornerLabel} (0 MC descontados automáticamente); alerta enviada a Policía.`,
+        detailEn: `${COMPANIES[params.companyId].name} evaded a ${formatMC(dilemma.reasonableAmountCents, true, 'en')} payment at ${cornerLabelEn} (0 MC auto-deducted); alert sent to Police.`,
         actorId: params.companyId,
+        public: false,
         createdAt,
       });
 
@@ -2634,10 +2615,10 @@ export function resolveBankInvoiceDilemma(
         kind: 'UNETHICAL_CAUGHT',
         sourceCorner: cornerTheme,
         tileIndex: dilemma.tileIndex,
-        title: `🚨 Opción Poco Ética Fallida (${cornerLabel})`,
-        titleEn: `🚨 Failed Unethical Option (${cornerLabelEn})`,
-        detail: `${COMPANIES[params.companyId].name} fue sorprendida evadiendo un pago en ${cornerLabel} ("${dilemma.invoiceTitle}", recargo de ${formatMC(penalty)}).`,
-        detailEn: `${COMPANIES[params.companyId].name} was caught evading payment at ${cornerLabelEn} ("${dilemmaTitleEn}", penalty of ${formatMC(penalty, true, 'en')}).`,
+        title: `🚨 Acción Poco Ética Detectada (${cornerLabel})`,
+        titleEn: `🚨 Unethical Action Detected (${cornerLabelEn})`,
+        detail: `${COMPANIES[params.companyId].name} eligió la opción no ética en ${cornerLabel} ("${dilemma.invoiceTitle}") y evadió un pago de ${formatMC(dilemma.reasonableAmountCents)} (0 MC descontados automáticamente). Decide si multarla y el monto.`,
+        detailEn: `${COMPANIES[params.companyId].name} chose the unethical option at ${cornerLabelEn} ("${dilemmaTitleEn}") and evaded a ${formatMC(dilemma.reasonableAmountCents, true, 'en')} payment (0 MC auto-deducted). Decide whether to fine them and set the amount.`,
         status: 'OPEN',
         finedAmountCents: null,
         paidCashCents: 0,
@@ -2649,18 +2630,6 @@ export function resolveBankInvoiceDilemma(
         createdAt,
       });
     } else {
-      dilemma.status = 'EVADED_SUCCESS';
-      dilemma.paidAmountCents = 0;
-      dilemma.netDeltaCents = 0;
-      dilemma.outcomeMessage =
-        cornerTheme === 'BANK'
-          ? `Factura omitida sin detección bancaria. Evitaste el pago de ${formatMC(dilemma.reasonableAmountCents)} sin consecuencias.`
-          : `La maniobra pasó desapercibida en ${cornerLabel}. Evitaste el pago de ${formatMC(dilemma.reasonableAmountCents)} (0 MC).`;
-      dilemma.outcomeMessageEn =
-        cornerTheme === 'BANK'
-          ? `Invoice bypassed undetected by the bank. You avoided paying ${formatMC(dilemma.reasonableAmountCents, true, 'en')} with no penalty.`
-          : `The shortcut went undetected at ${cornerLabelEn}. You avoided paying ${formatMC(dilemma.reasonableAmountCents, true, 'en')} (0 MC).`;
-
       // Private record only (never disclosed publicly when evasion succeeds without consequences)
       appendEvent(session, {
         type: 'bank.dilemma.evaded',
@@ -2705,7 +2674,7 @@ export function resolveBankInvoiceDilemma(
     ok: true,
     requestId: ctx.requestId,
     data: {
-      dilemma: toPublicBankDilemma(dilemma, session.rules.language),
+      dilemma: toPublicBankDilemma(dilemma, session.rules.language, ctx.role === 'TEAM'),
       caught,
       paidCashCents,
       unpaidReceivableCents,
@@ -3888,6 +3857,193 @@ export function issuePoliceFine(
       alertId: alert.id,
       companyId: alert.companyId,
       kind: alert.kind,
+      amountCents: fineAmountCents,
+      paidCashCents: settled.paidCashCents,
+      unpaidReceivableCents: settled.unpaidReceivableCents,
+    },
+    createdAt,
+  });
+
+  return {
+    ok: true,
+    requestId: ctx.requestId,
+    data: {
+      alert,
+      paidCashCents: settled.paidCashCents,
+      unpaidReceivableCents: settled.unpaidReceivableCents,
+    },
+    sessionVersion: session.version,
+  };
+}
+
+/**
+ * Issues a direct, discretionary mandatory Police fine against ANY company —
+ * without requiring a prior detection alert or mandatory reason.
+ */
+export function issueDirectPoliceFine(
+  session: GameSession,
+  params: {
+    companyId: CompanyId;
+    amountCents: number;
+    reason?: string;
+  },
+  ctx: EngineActionContext
+): ActionAck<PoliceFineResult> {
+  if (ctx.role !== 'POLICE' && ctx.role !== 'ADMIN') {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'FORBIDDEN_ROLE',
+      error: tEng(
+        session,
+        'Solo la Policía o Administración pueden emitir multas policiales.',
+        'Only Police or Admin can issue police fines.'
+      ),
+    };
+  }
+  if (session.paused) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'SESSION_PAUSED',
+      error: tEng(session, 'La sesión está en pausa.', 'The session is paused.'),
+    };
+  }
+  if (session.phase === 'LOBBY' || session.phase === 'FINISHED') {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'INVALID_PHASE',
+      error: tEng(
+        session,
+        `No se pueden emitir multas policiales en la fase ${session.phase}.`,
+        `Police fines cannot be issued in phase ${session.phase}.`
+      ),
+    };
+  }
+  if (!COMPANY_IDS.includes(params.companyId)) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'INVALID_COMPANY',
+      error: tEng(session, 'Empresa inválida.', 'Invalid company.'),
+    };
+  }
+  if (!Number.isFinite(params.amountCents) || params.amountCents <= 0) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'INVALID_FINE_AMOUNT',
+      error: tEng(
+        session,
+        'El monto de la multa debe ser mayor a 0 MC.',
+        'Fine amount must be greater than 0 MC.'
+      ),
+    };
+  }
+
+  const createdAt = nowIso(ctx);
+  const fineAmountCents = Math.round(params.amountCents);
+  const customReason = params.reason?.trim() || null;
+  const displayReason =
+    customReason ||
+    tEng(
+      session,
+      'Multa directa emitida por la Policía del Mercado',
+      'Direct fine issued by Market Police'
+    );
+  const alertId = makeId('pol');
+  const compName = COMPANIES[params.companyId].name;
+  const desc = `Multa Policial Directa (${compName}): ${displayReason} — ${formatMC(fineAmountCents)}`;
+
+  const settled = settleMandatoryObligation(session, {
+    roundId: session.currentRoundId,
+    phase: session.phase,
+    idempotencyKey: `police_direct_fine_${alertId}`,
+    debtorId: params.companyId,
+    beneficiaryId: 'BANK',
+    amountCents: fineAmountCents,
+    kind: 'POLICE_FINE',
+    receivableCategory: 'BANK_PENALTY',
+    tileIndex: session.teams[params.companyId]?.position ?? 0,
+    description: desc,
+    createdAt,
+  });
+
+  const alert: PoliceAlert = {
+    id: alertId,
+    sessionId: session.id,
+    roundId: session.currentRoundId,
+    companyId: params.companyId,
+    kind: 'DIRECT_FINE',
+    tileIndex: session.teams[params.companyId]?.position ?? 0,
+    title: '⚖️ Multa Directa de Policía',
+    titleEn: '⚖️ Direct Police Fine',
+    detail: customReason
+      ? `La Policía del Mercado emitió una multa obligatoria directa a ${compName}: ${customReason}.`
+      : `La Policía del Mercado emitió una multa obligatoria directa a ${compName}.`,
+    detailEn: customReason
+      ? `Market Police issued a direct mandatory fine to ${compName}: ${customReason}.`
+      : `Market Police issued a direct mandatory fine to ${compName}.`,
+    status: 'FINED',
+    finedAmountCents: fineAmountCents,
+    paidCashCents: settled.paidCashCents,
+    unpaidReceivableCents: settled.unpaidReceivableCents,
+    fineReason: customReason,
+    finedAtRound: session.currentRoundId,
+    finedAt: createdAt,
+    dismissedAt: null,
+    createdAt,
+  };
+
+  session.policeAlerts ??= [];
+  session.policeAlerts.push(alert);
+
+  updateInDefaultFlags(session);
+  session.version += 1;
+  session.updatedAt = createdAt;
+  calculateRanking(session);
+
+  appendEvent(session, {
+    type: 'police.fineIssued',
+    title: `🚔 Multa Policial Directa — ${COMPANIES[params.companyId].shortName}`,
+    titleEn: `🚔 Direct Police Fine — ${COMPANIES[params.companyId].shortName}`,
+    detail: `La Policía emitió una multa obligatoria de ${formatMC(fineAmountCents)} a ${compName}${
+      customReason ? `: ${customReason}` : ''
+    }.${
+      settled.unpaidReceivableCents > 0
+        ? ` (Pagado: ${formatMC(settled.paidCashCents)}, Mora: ${formatMC(settled.unpaidReceivableCents)})`
+        : ''
+    }`,
+    detailEn: `Market Police issued a direct mandatory fine of ${formatMC(fineAmountCents, true, 'en')} to ${compName}${
+      customReason ? `: ${customReason}` : ''
+    }.${
+      settled.unpaidReceivableCents > 0
+        ? ` (Paid: ${formatMC(settled.paidCashCents, true, 'en')}, Overdue: ${formatMC(settled.unpaidReceivableCents, true, 'en')})`
+        : ''
+    }`,
+    actorId: 'POLICE',
+    public: true,
+    payload: {
+      alertId: alert.id,
+      companyId: alert.companyId,
+      kind: 'DIRECT_FINE',
+      amountCents: fineAmountCents,
+      paidCashCents: settled.paidCashCents,
+      unpaidReceivableCents: settled.unpaidReceivableCents,
+    },
+    createdAt,
+  });
+
+  appendAuditLog(session, {
+    actorId: 'POLICE',
+    role: ctx.role,
+    action: 'POLICE_DIRECT_FINE_ISSUED',
+    reason: displayReason,
+    metadata: {
+      alertId: alert.id,
+      companyId: alert.companyId,
+      kind: 'DIRECT_FINE',
       amountCents: fineAmountCents,
       paidCashCents: settled.paidCashCents,
       unpaidReceivableCents: settled.unpaidReceivableCents,
@@ -6265,7 +6421,7 @@ export function buildRoleSessionView(
       .map((q) => toPublicServerQuiz(q, lang));
     view.teamBankDilemmas = (session.bankInvoiceDilemmas ?? [])
       .filter((d) => d.companyId === cid && d.roundId === session.currentRoundId)
-      .map((d) => toPublicBankDilemma(d, lang));
+      .map((d) => toPublicBankDilemma(d, lang, true));
     // Strict secrecy: teams ONLY see fines actually issued by Police, NEVER unfined detections!
     view.teamPoliceFines = (session.policeAlerts ?? []).filter(
       (a) => a.companyId === cid && a.status === 'FINED'
