@@ -546,4 +546,96 @@ describe('Meritum Server — PostgreSQL Persistence, Logos & 12-Team Integration
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   }, 30000);
+
+  it('Admin live language switching (ES <-> EN) broadcasts via WebSocket, exposes via /api/health, and persists across session reset', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'meritum-lang-test-'));
+    const srv = await createMeritumServer({ port: 0, pgliteDataDir: tmpDir });
+    const sockets: ClientSocket[] = [];
+
+    try {
+      const baseUrl = `http://127.0.0.1:${srv.port}`;
+
+      // Default language is Spanish
+      const healthBefore = await fetch(`${baseUrl}/api/health`).then((r) => r.json());
+      expect(healthBefore.language).toBe('es');
+
+      const adminAuth = await fetch(`${baseUrl}/api/auth/role`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'ADMIN', pin: 'MERITUM-ADMIN-2026' }),
+      }).then((r) => r.json());
+      expect(adminAuth.ok).toBe(true);
+
+      const adminSock = createClientSocket(baseUrl, {
+        auth: { token: adminAuth.token, role: 'ADMIN' },
+        transports: ['websocket'],
+      });
+      // Unauthenticated listener (simulating a user sitting on a login/join screen!)
+      const anonSock = createClientSocket(baseUrl, {
+        auth: { role: 'DISPLAY' },
+        transports: ['websocket'],
+      });
+      sockets.push(adminSock, anonSock);
+
+      await Promise.all([
+        new Promise<void>((resolve) => adminSock.once('connect', () => resolve())),
+        new Promise<void>((resolve) => anonSock.once('connect', () => resolve())),
+      ]);
+
+      const langBroadcastPromise = new Promise<{ language: string }>((resolve) => {
+        anonSock.once('session.language', (payload: { language: string }) => resolve(payload));
+      });
+
+      const switchAck = await new Promise<{ ok: boolean }>((resolve) => {
+        adminSock.emit(
+          'admin.updateRules',
+          {
+            sessionId: srv.getRealSession().id,
+            patch: { language: 'en' },
+            reason: 'Switch event to English',
+            requestId: 'lang_ws_en',
+          },
+          (ack: { ok: boolean }) => resolve(ack)
+        );
+      });
+      expect(switchAck.ok).toBe(true);
+
+      const broadcastPayload = await langBroadcastPromise;
+      expect(broadcastPayload.language).toBe('en');
+
+      const healthEn = await fetch(`${baseUrl}/api/health`).then((r) => r.json());
+      expect(healthEn.language).toBe('en');
+
+      const availEn = await fetch(`${baseUrl}/api/sessions/availability?joinCode=MERITUM`).then((r) =>
+        r.json()
+      );
+      expect(availEn.language).toBe('en');
+
+      // Wrong PIN now returns English error
+      const badPinEn = await fetch(`${baseUrl}/api/auth/role`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'POLICE', pin: 'WRONG' }),
+      }).then((r) => r.json());
+      expect(badPinEn.ok).toBe(false);
+      expect(badPinEn.error).toContain('Incorrect Police PIN');
+
+      // Language persists across LIVE session reset!
+      const resetAck = await new Promise<{ ok: boolean }>((resolve) => {
+        adminSock.emit(
+          'admin.resetSession',
+          { target: 'LIVE', confirmText: 'RESET', requestId: 'lang_reset_live' },
+          (ack: { ok: boolean }) => resolve(ack)
+        );
+      });
+      expect(resetAck.ok).toBe(true);
+      expect(srv.getRealSession().rules.language).toBe('en');
+    } finally {
+      for (const s of sockets) {
+        s.disconnect();
+      }
+      await srv.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }, 30000);
 });

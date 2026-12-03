@@ -11,11 +11,11 @@ import {
   PublicServerQuizChallenge,
   Roll,
   formatGameCountdown,
-  formatMC,
   getCompanyProductNumber,
   toCents,
 } from '@meritum/protocol';
 import { useGameSocket } from '../useGameSocket.js';
+import { useI18n } from '../i18n.js';
 import { CompanyLogo } from '../components/CompanyLogo.js';
 import {
   MobileDiceStage,
@@ -41,6 +41,7 @@ interface AvailabilityResponse {
 }
 
 export const PlayPage: React.FC = () => {
+  const { isEn, tr, tPhase, tPhaseShort, tCornerTheme, tTileName, tMc } = useI18n();
   const [searchParams] = useSearchParams();
   const joinFromUrl = searchParams.get('join') || 'MERITUM';
   const teamParamKey = searchParams.get('slot') || 'default';
@@ -319,7 +320,7 @@ export const PlayPage: React.FC = () => {
       }).then((r) => r.json());
 
       if (!res.ok) {
-        setJoinError(res.error || 'No fue posible unirse al equipo.');
+        setJoinError(res.error || tr('No fue posible unirse al equipo.', 'Could not join the team.'));
         refreshAvailability(joinCodeInput);
         return;
       }
@@ -345,15 +346,18 @@ export const PlayPage: React.FC = () => {
               MERITUM MARKET CONQUERORS
             </div>
             <p className="mt-0.5 text-[11px] text-slate-400">
-              <strong>1.º = Operador con control</strong> • Siguientes ={' '}
-              <span className="text-sky-300 font-semibold">Espectadores (solo ver)</span>
+              <strong>{tr('1.º = Operador con control', '1st = Controlling Operator')}</strong> •{' '}
+              {tr('Siguientes =', 'Next =')}{' '}
+              <span className="text-sky-300 font-semibold">
+                {tr('Espectadores (solo ver)', 'Spectators (view only)')}
+              </span>
             </p>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-[10px] font-bold uppercase text-slate-300">
-                Código Sala
+                {tr('Código Sala', 'Room Code')}
               </label>
               <input
                 data-testid="play-joincode-input"
@@ -367,14 +371,14 @@ export const PlayPage: React.FC = () => {
 
             <div>
               <label className="block text-[10px] font-bold uppercase text-slate-300">
-                Tu Nombre
+                {tr('Tu Nombre', 'Your Name')}
               </label>
               <input
                 data-testid="play-name-input"
                 type="text"
                 value={playerName}
                 onChange={(e) => setPlayerName(e.target.value)}
-                placeholder="Ej. Carlos Mendoza"
+                placeholder={tr('Ej. Carlos Mendoza', 'e.g. Alex Rivera')}
                 className="mt-0.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
                 required
               />
@@ -383,7 +387,10 @@ export const PlayPage: React.FC = () => {
 
           <div className="min-h-0 flex-1 flex flex-col justify-center my-2">
             <label className="block text-[10px] font-bold uppercase text-slate-300 mb-1.5">
-              Corporaciones (12 Equipos • {MAX_OPERATORS_PER_TEAM} Operador + Espectadores)
+              {tr(
+                `Corporaciones (12 Equipos • ${MAX_OPERATORS_PER_TEAM} Operador + Espectadores)`,
+                `Corporations (12 Teams • ${MAX_OPERATORS_PER_TEAM} Operator + Spectators)`
+              )}
             </label>
             <div className="grid grid-cols-3 gap-1.5">
               {COMPANY_IDS.map((cid) => {
@@ -422,9 +429,9 @@ export const PlayPage: React.FC = () => {
                     >
                       {isOccupied
                         ? specCnt > 0
-                          ? `👁 Ver (+${specCnt})`
-                          : '👁 Espectador'
-                        : '★ Operador'}
+                          ? tr(`👁 Ver (+${specCnt})`, `👁 Watch (+${specCnt})`)
+                          : tr('👁 Espectador', '👁 Spectator')
+                        : tr('★ Operador', '★ Operator')}
                     </span>
                   </button>
                 );
@@ -452,8 +459,14 @@ export const PlayPage: React.FC = () => {
               }`}
             >
               {occupiedCompanies.includes(selectedCompany)
-                ? `👁 Entrar como Espectador — ${COMPANIES[selectedCompany].shortName}`
-                : `★ Ingresar como Operador — ${COMPANIES[selectedCompany].shortName}`}
+                ? tr(
+                    `👁 Entrar como Espectador — ${COMPANIES[selectedCompany].shortName}`,
+                    `👁 Join as Spectator — ${COMPANIES[selectedCompany].shortName}`
+                  )
+                : tr(
+                    `★ Ingresar como Operador — ${COMPANIES[selectedCompany].shortName}`,
+                    `★ Join as Operator — ${COMPANIES[selectedCompany].shortName}`
+                  )}
             </button>
           </div>
         </form>
@@ -632,7 +645,7 @@ export const PlayPage: React.FC = () => {
     (r) => r.debtorCompanyId === myCompanyId && r.status === 'OPEN'
   );
   const myTransfersThisRound = (sessionView.currentRound?.settlementTransfers ?? []).filter(
-    (tr) => tr.fromId === myCompanyId || tr.toId === myCompanyId
+    (xfer) => xfer.fromId === myCompanyId || xfer.toId === myCompanyId
   );
   const myRoundQuizzes = sessionView.teamServerQuizzes ?? [];
   const pendingProductCodeQuizzes = myRoundQuizzes.filter(
@@ -717,7 +730,10 @@ export const PlayPage: React.FC = () => {
             : cur
         );
         setFeedbackMsg(
-          `🎲 Dados: ${rolled.die1} + ${rolled.die2} = ${rolled.total} casillas.`
+          tr(
+            `🎲 Dados: ${rolled.die1} + ${rolled.die2} = ${rolled.total} casillas.`,
+            `🎲 Dice: ${rolled.die1} + ${rolled.die2} = ${rolled.total} tiles.`
+          )
         );
         diceTimerRef.current = null;
       }, 1180);
@@ -761,7 +777,10 @@ export const PlayPage: React.FC = () => {
         const fromName = sessionView.products[fromTileIndex]?.name ?? `#${fromTileIndex}`;
         const toName = sessionView.products[toTileIndex]?.name ?? `#${toTileIndex}`;
         setFeedbackMsg(
-          `⇄ Servidor reasignado de ${fromName} → ${toName} (efectivo R${sessionView.currentRoundId + 1}).`
+          tr(
+            `⇄ Servidor reasignado de ${fromName} → ${toName} (efectivo R${sessionView.currentRoundId + 1}).`,
+            `⇄ Server reassigned from ${fromName} → ${toName} (effective R${sessionView.currentRoundId + 1}).`
+          )
         );
         setReassignFromTile(null);
       }
@@ -795,7 +814,12 @@ export const PlayPage: React.FC = () => {
     if (!isCaptain || serverCodeTargetTile === null || serverCodeSubmitting) return;
     const cleaned = serverCodeInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (cleaned.length !== 4) {
-      setServerCodeError('El código debe tener exactamente 4 caracteres (letras mayúsculas y números).');
+      setServerCodeError(
+        tr(
+          'El código debe tener exactamente 4 caracteres (letras mayúsculas y números).',
+          'Code must be exactly 4 characters (uppercase letters and numbers).'
+        )
+      );
       return;
     }
     setServerCodeSubmitting(true);
@@ -809,13 +833,18 @@ export const PlayPage: React.FC = () => {
       if (ack.ok) {
         const prodName = sessionView.products[serverCodeTargetTile]?.name ?? `#${serverCodeTargetTile}`;
         setFeedbackMsg(
-          `🔑 Servidor comprado en ${prodName} con código ${cleaned} (efectivo R${sessionView.currentRoundId + 1}).`
+          tr(
+            `🔑 Servidor comprado en ${prodName} con código ${cleaned} (efectivo R${sessionView.currentRoundId + 1}).`,
+            `🔑 Server purchased on ${prodName} with code ${cleaned} (effective R${sessionView.currentRoundId + 1}).`
+          )
         );
         setServerCodeTargetTile(null);
         setServerCodeInput('');
         setServerCodeError(null);
       } else {
-        setServerCodeError(ack.error || 'Código inválido o ya utilizado.');
+        setServerCodeError(
+          ack.error || tr('Código inválido o ya utilizado.', 'Invalid or already used code.')
+        );
       }
     } finally {
       setServerCodeSubmitting(false);
@@ -837,7 +866,10 @@ export const PlayPage: React.FC = () => {
     const cleaned = hackCodeInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (cleaned.length !== 4) {
       setHackError(
-        'El código debe tener exactamente 4 caracteres (letras mayúsculas y números).'
+        tr(
+          'El código debe tener exactamente 4 caracteres (letras mayúsculas y números).',
+          'Code must be exactly 4 characters (uppercase letters and numbers).'
+        )
       );
       return;
     }
@@ -860,14 +892,23 @@ export const PlayPage: React.FC = () => {
         const victimName = COMPANIES[ack.data.victimCompanyId].shortName;
         setFeedbackMsg(
           ack.data.mode === 'STEAL' && ack.data.targetProductName
-            ? `👾 ¡Hackeo exitoso! Robaste 1 servidor (${cleaned}) de ${victimName} (${ack.data.victimProductName}) hacia ${ack.data.targetProductName} (efectivo R${ack.data.effectiveFromRound}).`
-            : `👾 ¡Sabotaje exitoso! Desactivaste 1 servidor (${cleaned}) de ${victimName} (${ack.data.victimProductName}) (efectivo R${ack.data.effectiveFromRound}).`
+            ? tr(
+                `👾 ¡Hackeo exitoso! Robaste 1 servidor (${cleaned}) de ${victimName} (${ack.data.victimProductName}) hacia ${ack.data.targetProductName} (efectivo R${ack.data.effectiveFromRound}).`,
+                `👾 Hack successful! Stole 1 server (${cleaned}) from ${victimName} (${ack.data.victimProductName}) to ${ack.data.targetProductName} (effective R${ack.data.effectiveFromRound}).`
+              )
+            : tr(
+                `👾 ¡Sabotaje exitoso! Desactivaste 1 servidor (${cleaned}) de ${victimName} (${ack.data.victimProductName}) (efectivo R${ack.data.effectiveFromRound}).`,
+                `👾 Sabotage successful! Disabled 1 server (${cleaned}) from ${victimName} (${ack.data.victimProductName}) (effective R${ack.data.effectiveFromRound}).`
+              )
         );
         setShowHackModal(false);
         setHackCodeInput('');
         setHackError(null);
       } else {
-        setHackError(ack.error || 'No se pudo hackear ese código de servidor.');
+        setHackError(
+          ack.error ||
+            tr('No se pudo hackear ese código de servidor.', 'Could not hack that server code.')
+        );
       }
     } finally {
       setHackSubmitting(false);
@@ -892,10 +933,16 @@ export const PlayPage: React.FC = () => {
       if (ack.ok && ack.data) {
         const fromAttacker =
           ack.data.attackerLostServer && ack.data.attackerCompanyId
-            ? ` (retirado de ${COMPANIES[ack.data.attackerCompanyId].shortName})`
+            ? tr(
+                ` (retirado de ${COMPANIES[ack.data.attackerCompanyId].shortName})`,
+                ` (removed from ${COMPANIES[ack.data.attackerCompanyId].shortName})`
+              )
             : '';
         setFeedbackMsg(
-          `🛡️ ¡Servidor recuperado y blindado por ${formatMC(ack.data.costCents)} en ${ack.data.targetProductName}${fromAttacker}! Nunca más podrá ser robado (efectivo R${ack.data.effectiveFromRound}).`
+          tr(
+            `🛡️ ¡Servidor recuperado y blindado por ${tMc(ack.data.costCents)} en ${ack.data.targetProductName}${fromAttacker}! Nunca más podrá ser robado (efectivo R${ack.data.effectiveFromRound}).`,
+            `🛡️ Server recovered and shielded for ${tMc(ack.data.costCents)} on ${ack.data.targetProductName}${fromAttacker}! It can never be stolen again (effective R${ack.data.effectiveFromRound}).`
+          )
         );
       }
     } finally {
@@ -925,12 +972,7 @@ export const PlayPage: React.FC = () => {
       if (ack.ok && ack.data) {
         const resDil = ack.data.dilemma;
         const isGain = resDil.outcomeKind === 'GAIN';
-        const cLabel =
-          resDil.cornerTheme === 'GOVERNMENT'
-            ? 'Gobierno'
-            : resDil.cornerTheme === 'MARKET'
-              ? 'Market'
-              : 'Bank';
+        const cLabel = tCornerTheme(resDil.cornerTheme);
         const cIcon =
           resDil.cornerTheme === 'GOVERNMENT'
             ? '🏛️'
@@ -941,24 +983,48 @@ export const PlayPage: React.FC = () => {
         if (isGain) {
           const gained = Math.max(0, resDil.netDeltaCents ?? 0);
           if (resDil.status === 'PAID_ETHICAL') {
-            setFeedbackMsg(`${cIcon} Ganancia ética asegurada en ${cLabel}: +${formatMC(gained)}.`);
+            setFeedbackMsg(
+              tr(
+                `${cIcon} Ganancia ética asegurada en ${cLabel}: +${tMc(gained)}.`,
+                `${cIcon} Ethical gain secured at ${cLabel}: +${tMc(gained)}.`
+              )
+            );
           } else if (resDil.status === 'EVADED_CAUGHT') {
             setFeedbackMsg(
-              `🚨 ¡Salió mal en ${cLabel}! Tu ganancia se redujo a solo +${formatMC(gained)}.`
+              tr(
+                `🚨 ¡Salió mal en ${cLabel}! Tu ganancia se redujo a solo +${tMc(gained)}.`,
+                `🚨 Backfired at ${cLabel}! Your gain was reduced to only +${tMc(gained)}.`
+              )
             );
           } else {
-            setFeedbackMsg(`🕶 Ganancia ampliada en ${cLabel}: +${formatMC(gained)}.`);
+            setFeedbackMsg(
+              tr(
+                `🕶 Ganancia ampliada en ${cLabel}: +${tMc(gained)}.`,
+                `🕶 Boosted gain at ${cLabel}: +${tMc(gained)}.`
+              )
+            );
           }
         } else if (resDil.status === 'PAID_ETHICAL') {
           setFeedbackMsg(
-            `${cIcon} Pago ético completado en ${cLabel} (${formatMC(resDil.paidAmountCents)}).`
+            tr(
+              `${cIcon} Pago ético completado en ${cLabel} (${tMc(resDil.paidAmountCents)}).`,
+              `${cIcon} Ethical payment completed at ${cLabel} (${tMc(resDil.paidAmountCents)}).`
+            )
           );
         } else if (resDil.status === 'EVADED_CAUGHT') {
           setFeedbackMsg(
-            `🚨 ¡Salió mal en ${cLabel}! Pago aumentado: -${formatMC(resDil.paidAmountCents)}.`
+            tr(
+              `🚨 ¡Salió mal en ${cLabel}! Pago aumentado: -${tMc(resDil.paidAmountCents)}.`,
+              `🚨 Backfired at ${cLabel}! Increased payment: -${tMc(resDil.paidAmountCents)}.`
+            )
           );
         } else {
-          setFeedbackMsg(`🕶 Pago evadido sin detección en ${cLabel} (0 MC).`);
+          setFeedbackMsg(
+            tr(
+              `🕶 Pago evadido sin detección en ${cLabel} (0 MC).`,
+              `🕶 Payment evaded undetected at ${cLabel} (0 MC).`
+            )
+          );
         }
       }
     } finally {
@@ -984,11 +1050,17 @@ export const PlayPage: React.FC = () => {
         setActiveQuiz(ack.data.challenge);
         if (ack.data.correct) {
           setFeedbackMsg(
-            `🧠 ¡Correcto! Ahora ingresa el código físico de 3 caracteres para activar ${ack.data.challenge.productName}.`
+            tr(
+              `🧠 ¡Correcto! Ahora ingresa el código físico de 3 caracteres para activar ${ack.data.challenge.productName}.`,
+              `🧠 Correct! Now enter the 3-character physical code to activate ${ack.data.challenge.productName}.`
+            )
           );
         } else {
           setFeedbackMsg(
-            `❌ Respuesta incorrecta en ${ack.data.challenge.productName}: no adquiriste la casilla en esta ronda.`
+            tr(
+              `❌ Respuesta incorrecta en ${ack.data.challenge.productName}: no adquiriste la casilla en esta ronda.`,
+              `❌ Incorrect answer on ${ack.data.challenge.productName}: tile was not acquired this round.`
+            )
           );
         }
       }
@@ -1009,7 +1081,12 @@ export const PlayPage: React.FC = () => {
     }
     const cleaned = productCodeInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (cleaned.length !== 3) {
-      setProductCodeError('El código debe tener exactamente 3 caracteres (letras mayúsculas y números).');
+      setProductCodeError(
+        tr(
+          'El código debe tener exactamente 3 caracteres (letras mayúsculas y números).',
+          'Code must be exactly 3 characters (uppercase letters and numbers).'
+        )
+      );
       return;
     }
     setProductCodeSubmitting(true);
@@ -1027,10 +1104,15 @@ export const PlayPage: React.FC = () => {
         setProductCodeInput('');
         setProductCodeError(null);
         setFeedbackMsg(
-          `🔑 ¡${ack.data.challenge.productName} activado con código ${cleaned}! (0 MC, efectivo R${sessionView.currentRoundId + 1}).`
+          tr(
+            `🔑 ¡${ack.data.challenge.productName} activado con código ${cleaned}! (0 MC, efectivo R${sessionView.currentRoundId + 1}).`,
+            `🔑 ${ack.data.challenge.productName} activated with code ${cleaned}! (0 MC, effective R${sessionView.currentRoundId + 1}).`
+          )
         );
       } else {
-        setProductCodeError(ack.error || 'Código inválido o ya utilizado.');
+        setProductCodeError(
+          ack.error || tr('Código inválido o ya utilizado.', 'Invalid or already used code.')
+        );
       }
     } finally {
       setProductCodeSubmitting(false);
@@ -1048,7 +1130,10 @@ export const PlayPage: React.FC = () => {
           data-testid="offline-banner"
           className="shrink-0 bg-rose-600 px-3 py-1 text-center text-[10px] font-extrabold text-white"
         >
-          ⚠ Sin conexión. Reconectando automáticamente...
+          {tr(
+            '⚠ Sin conexión. Reconectando automáticamente...',
+            '⚠ Offline. Reconnecting automatically...'
+          )}
         </div>
       )}
 
@@ -1076,14 +1161,14 @@ export const PlayPage: React.FC = () => {
                 </span>
               </div>
               <div className="text-[10px] text-slate-400 truncate">
-                {myParticipant?.name || 'Participante'} •{' '}
+                {myParticipant?.name || tr('Participante', 'Participant')} •{' '}
                 {isCaptain ? (
                   <strong data-testid="play-captain-badge" className="text-amber-300">
-                    ★ Control Activo
+                    {tr('★ Control Activo', '★ Active Control')}
                   </strong>
                 ) : (
                   <strong data-testid="play-spectator-badge" className="text-sky-300">
-                    👁 Espectador (Solo Ver)
+                    {tr('👁 Espectador (Solo Ver)', '👁 Spectator (View Only)')}
                   </strong>
                 )}
               </div>
@@ -1091,9 +1176,12 @@ export const PlayPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            <div className="rounded-lg border border-slate-800 bg-slate-900 px-1.5 py-0.5 text-right leading-tight">
+            <div
+              className="rounded-lg border border-slate-800 bg-slate-900 px-1.5 py-0.5 text-right leading-tight"
+              title={tPhase(sessionView.phase)}
+            >
               <div className="text-[8px] font-bold uppercase text-slate-400">
-                R{sessionView.currentRoundId} • {sessionView.phase}
+                R{sessionView.currentRoundId} • {tPhaseShort(sessionView.phase)}
               </div>
               <div
                 data-testid="play-timer"
@@ -1106,10 +1194,10 @@ export const PlayPage: React.FC = () => {
             </div>
             <div
               className="rounded-lg border border-emerald-500/50 bg-emerald-950/40 px-1.5 py-0.5 text-right leading-tight"
-              title="Tiempo total restante de partida (1h 30m)"
+              title={tr('Tiempo total restante de partida (1h 30m)', 'Total game time remaining (1h 30m)')}
             >
               <div className="text-[8px] font-bold uppercase text-emerald-300">
-                Total
+                {tr('Total', 'Total')}
               </div>
               <div
                 data-testid="play-game-timer"
@@ -1122,7 +1210,7 @@ export const PlayPage: React.FC = () => {
               type="button"
               onClick={() => setShowRulesModal(true)}
               className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-black text-slate-200"
-              title="Guía rápida de reglas"
+              title={tr('Guía rápida de reglas', 'Quick rules guide')}
             >
               ?
             </button>
@@ -1132,31 +1220,39 @@ export const PlayPage: React.FC = () => {
         {/* Compact 4 KPI Strip */}
         <div className="mt-1.5 grid grid-cols-4 gap-1 text-center font-mono-num">
           <div className="rounded-lg border border-slate-800 bg-slate-900/90 py-1 px-1">
-            <div className="text-[8px] font-sans text-slate-400 leading-none">Efectivo</div>
+            <div className="text-[8px] font-sans text-slate-400 leading-none">
+              {tr('Efectivo', 'Cash')}
+            </div>
             <div
               data-testid="play-cash"
               className="mt-0.5 text-[11px] font-black text-emerald-400 leading-none"
             >
-              {formatMC(availableCash, false)}
+              {tMc(availableCash, false)}
             </div>
           </div>
           <div className="rounded-lg border border-slate-800 bg-slate-900/90 py-1 px-1">
-            <div className="text-[8px] font-sans text-slate-400 leading-none">Patrimonio</div>
+            <div className="text-[8px] font-sans text-slate-400 leading-none">
+              {tr('Patrimonio', 'Net Worth')}
+            </div>
             <div
               data-testid="play-networth"
               className="mt-0.5 text-[11px] font-black text-white leading-none"
             >
-              {formatMC(myRanking?.netWorthCents ?? myTeam.cashCents, false)}
+              {tMc(myRanking?.netWorthCents ?? myTeam.cashCents, false)}
             </div>
           </div>
           <div className="rounded-lg border border-slate-800 bg-slate-900/90 py-1 px-1">
-            <div className="text-[8px] font-sans text-slate-400 leading-none">Puesto / Blq</div>
+            <div className="text-[8px] font-sans text-slate-400 leading-none">
+              {tr('Puesto / Blq', 'Rank / Blk')}
+            </div>
             <div className="mt-0.5 text-[11px] font-black text-cyan-300 leading-none">
               #{myRanking?.rank ?? 1} · {myRanking?.shareBlocksCount ?? 0}b
             </div>
           </div>
           <div className="rounded-lg border border-slate-800 bg-slate-900/90 py-1 px-1">
-            <div className="text-[8px] font-sans text-slate-400 leading-none">Casilla</div>
+            <div className="text-[8px] font-sans text-slate-400 leading-none">
+              {tr('Casilla', 'Tile')}
+            </div>
             <div
               data-testid="play-position"
               className="mt-0.5 text-[11px] font-black text-amber-300 leading-none"
@@ -1195,11 +1291,11 @@ export const PlayPage: React.FC = () => {
               className="flex items-center justify-between gap-2 rounded-lg border border-sky-400/50 bg-sky-950/65 px-2.5 py-1 text-[10px] font-bold text-sky-200"
             >
               <span className="truncate">
-                👁 Modo Espectador (solo lectura) — Opera:{' '}
-                <strong className="text-white">{teamCaptainName ?? 'Capitán'}</strong>
+                {tr('👁 Modo Espectador (solo lectura) — Opera:', '👁 Spectator Mode (read-only) — Operator:')}{' '}
+                <strong className="text-white">{teamCaptainName ?? tr('Capitán', 'Captain')}</strong>
               </span>
               <span className="shrink-0 rounded bg-sky-500/25 px-1.5 py-[1px] text-[8px] font-black text-sky-300">
-                SOLO VER
+                {tr('SOLO VER', 'VIEW ONLY')}
               </span>
             </div>
           )}
@@ -1228,8 +1324,10 @@ export const PlayPage: React.FC = () => {
               onClick={() => setActiveTab('BANK')}
               className="flex w-full items-center justify-between rounded-lg border border-rose-500/60 bg-rose-950/60 px-2.5 py-1 text-[10px] font-bold text-rose-200"
             >
-              <span>⚠ OBLIGACIÓN EN MORA — Compras bloqueadas</span>
-              <span className="underline text-amber-300">Saldar →</span>
+              <span>
+                {tr('⚠ OBLIGACIÓN EN MORA — Compras bloqueadas', '⚠ OVERDUE DEBT — Purchases locked')}
+              </span>
+              <span className="underline text-amber-300">{tr('Saldar →', 'Settle →')}</span>
             </button>
           )}
 
@@ -1240,8 +1338,13 @@ export const PlayPage: React.FC = () => {
               onClick={() => setActiveTab('MARKET')}
               className="flex w-full items-center justify-between rounded-lg border border-amber-400/60 bg-amber-950/40 px-2.5 py-1 text-[10px] font-bold text-amber-200"
             >
-              <span>📩 Tienes {incomingOffers.length} oferta(s) de 25% pendiente</span>
-              <span className="underline text-amber-300">Responder →</span>
+              <span>
+                {tr(
+                  `📩 Tienes ${incomingOffers.length} oferta(s) de 25% pendiente`,
+                  `📩 You have ${incomingOffers.length} pending 25% offer(s)`
+                )}
+              </span>
+              <span className="underline text-amber-300">{tr('Responder →', 'Respond →')}</span>
             </button>
           )}
 
@@ -1251,13 +1354,14 @@ export const PlayPage: React.FC = () => {
               className="flex items-center justify-between gap-2 rounded-lg border border-fuchsia-500/65 bg-fuchsia-950/75 px-2.5 py-1.5 text-[10px] font-bold text-fuchsia-100"
             >
               <span className="truncate">
-                👾 ¡ALERTA!{' '}
+                {tr('👾 ¡ALERTA!', '👾 ALERT!')}{' '}
                 <strong className="text-fuchsia-300">
                   {unseenHackedVictim.hackedByCompanyId
                     ? COMPANIES[unseenHackedVictim.hackedByCompanyId].shortName
-                    : 'Un rival'}
+                    : tr('Un rival', 'A rival')}
                 </strong>{' '}
-                hackeó tu servidor ({unseenHackedVictim.codeUsed}) en{' '}
+                {tr('hackeó tu servidor', 'hacked your server')} ({unseenHackedVictim.codeUsed}){' '}
+                {tr('en', 'on')}{' '}
                 {sessionView.products[unseenHackedVictim.tileIndex]?.name ??
                   `#${unseenHackedVictim.tileIndex}`}
               </span>
@@ -1274,9 +1378,15 @@ export const PlayPage: React.FC = () => {
                     }
                     onClick={() => handleRecoverHackedServer(unseenHackedVictim.id)}
                     className="rounded bg-emerald-600 px-2 py-0.5 text-[9px] font-black text-white hover:bg-emerald-500 disabled:opacity-45"
-                    title={`Pagar ${formatMC(serverRecoveryCostCents)} para recuperar y blindar permanentemente`}
+                    title={tr(
+                      `Pagar ${tMc(serverRecoveryCostCents)} para recuperar y blindar permanentemente`,
+                      `Pay ${tMc(serverRecoveryCostCents)} to recover and permanently shield`
+                    )}
                   >
-                    🛡️ Recuperar ({formatMC(serverRecoveryCostCents, false)} MC)
+                    {tr(
+                      `🛡️ Recuperar (${tMc(serverRecoveryCostCents, false)} MC)`,
+                      `🛡️ Recover (${tMc(serverRecoveryCostCents, false)} MC)`
+                    )}
                   </button>
                 ) : (
                   <button
@@ -1284,7 +1394,7 @@ export const PlayPage: React.FC = () => {
                     onClick={() => setActiveTab('ASSETS')}
                     className="rounded bg-emerald-900/80 px-1.5 py-0.5 text-[9px] text-emerald-200 underline"
                   >
-                    Ver →
+                    {tr('Ver →', 'View →')}
                   </button>
                 )}
                 <button
@@ -1311,11 +1421,13 @@ export const PlayPage: React.FC = () => {
               <section className="glass-card flex flex-1 flex-col items-center justify-center p-4 text-center">
                 <CompanyLogo companyId={myCompanyId} size="lg" />
                 <div className="font-display mt-2 text-sm font-black text-cyan-300">
-                  LISTO EN SALA DE ESPERA
+                  {tr('LISTO EN SALA DE ESPERA', 'READY IN LOBBY')}
                 </div>
                 <p className="mt-1 text-xs text-slate-300">
-                  {sessionView.participants.length} / {COMPANY_IDS.length} corporaciones conectadas.
-                  Espera a que Dirección inicie la Ronda 1.
+                  {tr(
+                    `${sessionView.participants.length} / ${COMPANY_IDS.length} corporaciones conectadas. Espera a que Dirección inicie la Ronda 1.`,
+                    `${sessionView.participants.length} / ${COMPANY_IDS.length} corporations connected. Waiting for Admin to start Round 1.`
+                  )}
                 </p>
               </section>
             )}
@@ -1332,16 +1444,22 @@ export const PlayPage: React.FC = () => {
                 {sessionView.phase === 'ROLL' ? (
                   <div>
                     <div className="font-display text-xs font-black text-amber-300">
-                      FASE DE LANZAMIENTO SIMULTÁNEO
+                      {tr('FASE DE LANZAMIENTO SIMULTÁNEO', 'SIMULTANEOUS ROLL PHASE')}
                     </div>
                     <p className="mt-0.5 text-[11px] text-slate-300">
-                      Estás en <strong>#{myTeam.position} ({landedTile?.name})</strong>
+                      {tr('Estás en', 'You are on')}{' '}
+                      <strong>
+                        #{myTeam.position} ({landedTile ? tTileName(landedTile) : ''})
+                      </strong>
                     </p>
                   </div>
                 ) : (
                   <div className="flex items-center justify-between font-bold">
                     <span className="text-cyan-300">
-                      Resultado Ronda {sessionView.currentRoundId}
+                      {tr(
+                        `Resultado Ronda ${sessionView.currentRoundId}`,
+                        `Round ${sessionView.currentRoundId} Result`
+                      )}
                     </span>
                     {myRevealedRoll && (
                       <span
@@ -1379,24 +1497,30 @@ export const PlayPage: React.FC = () => {
                     className="btn-primary w-full py-3.5 text-sm font-black tracking-wide"
                   >
                     {effectiveDiceStatus === 'ROLLING'
-                      ? '🎲 LANZANDO DADOS...'
+                      ? tr('🎲 LANZANDO DADOS...', '🎲 ROLLING DICE...')
                       : hasRolledThisRound
-                        ? `✓ DADOS LANZADOS (${rolledCount}/${COMPANY_IDS.length})`
+                        ? tr(
+                            `✓ DADOS LANZADOS (${rolledCount}/${COMPANY_IDS.length})`,
+                            `✓ DICE ROLLED (${rolledCount}/${COMPANY_IDS.length})`
+                          )
                         : isSpectator
-                          ? `👁 SOLO LECTURA — LANZA ${teamCaptainName ?? 'OPERADOR'}`
-                          : '🎲 LANZAR DADOS (2D6)'}
+                          ? tr(
+                              `👁 SOLO LECTURA — LANZA ${teamCaptainName ?? 'OPERADOR'}`,
+                              `👁 READ-ONLY — ${teamCaptainName ?? 'OPERATOR'} ROLLS`
+                            )
+                          : tr('🎲 LANZAR DADOS (2D6)', '🎲 ROLL DICE (2D6)')}
                   </button>
                 ) : (
                   <div className="space-y-1.5 min-h-0">
                     {myRevealedRoll && (
                       <div className="rounded-lg bg-slate-900/90 px-2.5 py-1.5 text-[11px] text-slate-200">
-                        Avance: #{myRevealedRoll.fromPosition} →{' '}
+                        {tr('Avance:', 'Move:')} #{myRevealedRoll.fromPosition} →{' '}
                         <strong className="text-amber-300">
-                          #{myRevealedRoll.toPosition} ({landedTile?.name})
+                          #{myRevealedRoll.toPosition} ({landedTile ? tTileName(landedTile) : ''})
                         </strong>
                         {myRevealedRoll.crossedStart && (
                           <span className="ml-1.5 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                            +{formatMC(sessionView.rules.lapBonusCents)} START
+                            +{tMc(sessionView.rules.lapBonusCents)} START
                           </span>
                         )}
                       </div>
@@ -1404,18 +1528,21 @@ export const PlayPage: React.FC = () => {
 
                     {myTransfersThisRound.length > 0 ? (
                       <div className="space-y-1 max-h-20 overflow-y-auto">
-                        {myTransfersThisRound.map((tr, i) => (
+                        {myTransfersThisRound.map((xfer, i) => (
                           <div
                             key={i}
                             className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-[10px] text-slate-300"
                           >
-                            • {tr.description}
+                            • {xfer.description}
                           </div>
                         ))}
                       </div>
                     ) : (
                       <div className="text-center text-[10px] text-slate-400">
-                        Sin cobros ni cargos directos en esta liquidación.
+                        {tr(
+                          'Sin cobros ni cargos directos en esta liquidación.',
+                          'No direct collections or charges in this settlement.'
+                        )}
                       </div>
                     )}
                   </div>
@@ -1429,7 +1556,10 @@ export const PlayPage: React.FC = () => {
                   <>
                     <div className="flex items-center justify-between font-bold">
                       <span className="text-cyan-300">
-                        Cierre Ronda {sessionView.currentRoundId}
+                        {tr(
+                          `Cierre Ronda ${sessionView.currentRoundId}`,
+                          `Round ${sessionView.currentRoundId} Close`
+                        )}
                       </span>
                       <span
                         data-testid="play-roll-result"
@@ -1439,37 +1569,43 @@ export const PlayPage: React.FC = () => {
                       </span>
                     </div>
                     <div className="rounded-lg bg-slate-900/90 p-2 text-slate-200">
-                      Avance: #{myRevealedRoll.fromPosition} →{' '}
+                      {tr('Avance:', 'Move:')} #{myRevealedRoll.fromPosition} →{' '}
                       <strong className="text-amber-300">
-                        #{myRevealedRoll.toPosition} ({landedTile?.name})
+                        #{myRevealedRoll.toPosition} ({landedTile ? tTileName(landedTile) : ''})
                       </strong>
                       {myRevealedRoll.crossedStart && (
                         <span className="ml-1.5 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                          +{formatMC(sessionView.rules.lapBonusCents)} START
+                          +{tMc(sessionView.rules.lapBonusCents)} START
                         </span>
                       )}
                     </div>
                   </>
                 ) : (
                   <div className="text-center font-semibold text-slate-300">
-                    Cierre de ronda — Posición actual #{myTeam.position} ({landedTile?.name})
+                    {tr(
+                      `Cierre de ronda — Posición actual #${myTeam.position} (${landedTile ? tTileName(landedTile) : ''})`,
+                      `Round closing — Current position #${myTeam.position} (${landedTile ? tTileName(landedTile) : ''})`
+                    )}
                   </div>
                 )}
 
                 {myTransfersThisRound.length > 0 ? (
                   <div className="space-y-1 max-h-28 overflow-y-auto">
-                    {myTransfersThisRound.map((tr, i) => (
+                    {myTransfersThisRound.map((xfer, i) => (
                       <div
                         key={i}
                         className="rounded border border-slate-800 bg-slate-900/70 px-2 py-1 text-[11px] text-slate-300"
                       >
-                        • {tr.description}
+                        • {xfer.description}
                       </div>
                     ))}
                   </div>
                 ) : (
                   <div className="text-center text-[11px] text-slate-400">
-                    Sin cobros ni cargos directos en esta liquidación.
+                    {tr(
+                      'Sin cobros ni cargos directos en esta liquidación.',
+                      'No direct collections or charges in this settlement.'
+                    )}
                   </div>
                 )}
               </section>
@@ -1496,14 +1632,14 @@ export const PlayPage: React.FC = () => {
                       >
                         <div className="min-w-0 leading-tight">
                           <div className="font-display text-[10px] font-black uppercase text-amber-300">
-                            🔑 Código de 3 cifras pendiente
+                            {tr('🔑 Código de 3 cifras pendiente', '🔑 Pending 3-character code')}
                           </div>
                           <div className="font-extrabold text-white truncate">
-                            Activar #{pq.tileIndex} {pq.productName}
+                            {tr('Activar', 'Activate')} #{pq.tileIndex} {pq.productName}
                           </div>
                         </div>
                         <span className="rounded-lg bg-amber-400 px-2 py-1 text-[10px] font-black text-slate-950 shrink-0">
-                          {isCaptain ? 'Ingresar →' : 'Solo operador'}
+                          {isCaptain ? tr('Ingresar →', 'Enter →') : tr('Solo operador', 'Operator only')}
                         </span>
                       </button>
                     ))}
@@ -1520,10 +1656,13 @@ export const PlayPage: React.FC = () => {
                       <section className="glass-card border-2 border-emerald-400/70 p-3">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-display text-[11px] font-black uppercase text-emerald-400">
-                            🧠 Adquirir Casilla Propia
+                            {tr('🧠 Adquirir Casilla Propia', '🧠 Acquire Own Tile')}
                           </span>
                           <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
-                            0 MC • Efectivo R{sessionView.currentRoundId + 1}
+                            {tr(
+                              `0 MC • Efectivo R${sessionView.currentRoundId + 1}`,
+                              `0 MC • Effective R${sessionView.currentRoundId + 1}`
+                            )}
                           </span>
                         </div>
                         <div className="mt-1 flex items-center justify-between gap-1 text-xs">
@@ -1539,7 +1678,7 @@ export const PlayPage: React.FC = () => {
                             </span>
                           </strong>
                           <span className="font-mono-num text-emerald-300 font-bold shrink-0">
-                            Renta {formatMC(landedProduct.baseRentCents)}
+                            {tr('Renta', 'Rent')} {tMc(landedProduct.baseRentCents)}
                           </span>
                         </div>
                         <button
@@ -1554,10 +1693,10 @@ export const PlayPage: React.FC = () => {
                           }`}
                         >
                           {failedLandedThisRound
-                            ? '✕ Pregunta fallada en esta ronda'
+                            ? tr('✕ Pregunta fallada en esta ronda', '✕ Question missed this round')
                             : isSpectator
-                              ? '👁 Solo lectura — Adquiere el operador'
-                              : '🧠 Responder Pregunta para Adquirir (0 MC)'}
+                              ? tr('👁 Solo lectura — Adquiere el operador', '👁 Read-only — Operator acquires')
+                              : tr('🧠 Responder Pregunta para Adquirir (0 MC)', '🧠 Answer Question to Acquire (0 MC)')}
                         </button>
                       </section>
                     );
@@ -1569,17 +1708,26 @@ export const PlayPage: React.FC = () => {
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <span className="font-display text-[10px] font-black uppercase text-emerald-300">
-                        🎯 Garantía 3 Tiradas Desbloqueada
+                        {tr('🎯 Garantía 3 Tiradas Desbloqueada', '🎯 3-Roll Guarantee Unlocked')}
                       </span>
                       <span className="rounded bg-amber-400/20 px-1.5 py-0.5 font-mono-num text-[9px] font-black text-amber-300 shrink-0">
-                        {isSpectator ? 'Solo operador' : 'Elige 1 • 0 MC'}
+                        {isSpectator ? tr('Solo operador', 'Operator only') : tr('Elige 1 • 0 MC', 'Pick 1 • 0 MC')}
                       </span>
                     </div>
                     <p className="mt-1 text-[10px] leading-snug text-slate-300">
-                      Completaste {rollsWithoutOwn} tiradas sin caer en un producto propio.{' '}
+                      {tr(
+                        `Completaste ${rollsWithoutOwn} tiradas sin caer en un producto propio. `,
+                        `You completed ${rollsWithoutOwn} rolls without landing on an own product. `
+                      )}
                       {isSpectator
-                        ? 'El operador puede elegir 1 producto disponible:'
-                        : 'Elige 1 producto disponible y responde su pregunta para adquirirlo:'}
+                        ? tr(
+                            'El operador puede elegir 1 producto disponible:',
+                            'The operator can choose 1 available product:'
+                          )
+                        : tr(
+                            'Elige 1 producto disponible y responde su pregunta para adquirirlo:',
+                            'Pick 1 available product and answer its question to acquire it:'
+                          )}
                     </p>
                     <div className="mt-2 grid grid-cols-2 gap-1.5">
                       {ownInactiveProducts.map((p) => (
@@ -1615,7 +1763,10 @@ export const PlayPage: React.FC = () => {
                     </div>
                     {failedRemotePityThisRound && (
                       <div className="mt-1.5 text-center text-[10px] font-bold text-rose-300">
-                        Intento de garantía fallado en esta ronda (se reintenta en la siguiente).
+                        {tr(
+                          'Intento de garantía fallado en esta ronda (se reintenta en la siguiente).',
+                          'Guarantee attempt missed this round (retry next round).'
+                        )}
                       </div>
                     )}
                   </section>
@@ -1623,14 +1774,17 @@ export const PlayPage: React.FC = () => {
                   <section className="glass-card border border-slate-700/80 p-2.5 text-xs">
                     <div className="flex items-center justify-between gap-1">
                       <span className="font-display text-[10px] font-extrabold uppercase text-cyan-400">
-                        Fase de Inversión Activa
+                        {tr('Fase de Inversión Activa', 'Investment Phase Active')}
                       </span>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {ownInactiveProducts.length > 0 && (
                           <span
                             data-testid="play-pity-progress-badge"
                             className="rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 font-mono-num text-[9px] font-black text-amber-300"
-                            title="Tras 3 tiradas sin caer en un producto propio disponible se habilita elegir 1"
+                            title={tr(
+                              'Tras 3 tiradas sin caer en un producto propio disponible se habilita elegir 1',
+                              'After 3 rolls without landing on an available own product you unlock picking 1'
+                            )}
                           >
                             🎯 {rollsWithoutOwn}/{PRODUCT_PITY_ROLL_THRESHOLD}
                           </span>
@@ -1643,10 +1797,13 @@ export const PlayPage: React.FC = () => {
                       </div>
                     </div>
                     <div className="mt-1 text-[11px] text-slate-300">
-                      Casilla actual: <strong className="text-white">#{myTeam.position} {landedTile?.name}</strong>
+                      {tr('Casilla actual:', 'Current tile:')}{' '}
+                      <strong className="text-white">
+                        #{myTeam.position} {landedTile ? tTileName(landedTile) : ''}
+                      </strong>
                       {landedProduct && landedProduct.founderCompanyId === myCompanyId && landedProduct.active
-                        ? ' (Producto propio ya activo)'
-                        : ' — Usa Servidores, Bolsa 25% o Banca.'}
+                        ? tr(' (Producto propio ya activo)', ' (Own product already active)')
+                        : tr(' — Usa Servidores, Bolsa 25% o Banca.', ' — Use Servers, 25% Market, or Bank.')}
                     </div>
                     {canQuickOfferLanded && landedProduct && (
                       <button
@@ -1656,7 +1813,10 @@ export const PlayPage: React.FC = () => {
                         className="mt-2 flex w-full items-center justify-between rounded-lg border border-cyan-400/50 bg-cyan-950/60 px-2.5 py-1.5 text-[11px] font-extrabold text-cyan-200 hover:border-cyan-300"
                       >
                         <span>
-                          🤝 Ofertar 25% por #{landedProduct.tileIndex} {landedProduct.name}
+                          {tr(
+                            `🤝 Ofertar 25% por #${landedProduct.tileIndex} ${landedProduct.name}`,
+                            `🤝 Offer 25% for #${landedProduct.tileIndex} ${landedProduct.name}`
+                          )}
                         </span>
                         <span>→</span>
                       </button>
@@ -1668,7 +1828,10 @@ export const PlayPage: React.FC = () => {
                 <section className="glass-card flex-1 p-2.5 flex flex-col min-h-0">
                   <div className="flex items-center justify-between gap-1">
                     <span className="font-display text-[10px] font-extrabold uppercase text-cyan-400 truncate">
-                      🖥 Servidores • Cupo {teamCommittedServers}/{serverAllowanceMax}
+                      {tr(
+                        `🖥 Servidores • Cupo ${teamCommittedServers}/${serverAllowanceMax}`,
+                        `🖥 Servers • Quota ${teamCommittedServers}/${serverAllowanceMax}`
+                      )}
                     </span>
                     <div className="flex items-center gap-1 shrink-0">
                       {isServerHackingAllowed && (
@@ -1678,13 +1841,16 @@ export const PlayPage: React.FC = () => {
                           disabled={!connected || !isCaptain || myTeam.inDefault}
                           onClick={handleOpenHackModal}
                           className="rounded-md border border-fuchsia-400/60 bg-fuchsia-950/75 px-1.5 py-0.5 text-[9px] font-black text-fuchsia-200 hover:bg-fuchsia-900/80 disabled:opacity-50"
-                          title="Hackear un servidor activado por otra empresa usando su código de 4 caracteres"
+                          title={tr(
+                            'Hackear un servidor activado por otra empresa usando su código de 4 caracteres',
+                            'Hack a server activated by another company using its 4-character code'
+                          )}
                         >
-                          👾 Hackear
+                          {tr('👾 Hackear', '👾 Hack')}
                         </button>
                       )}
                       <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
-                        {formatMC(sessionView.rules.serverPriceCents, false)} MC • +50%
+                        {tMc(sessionView.rules.serverPriceCents, false)} MC • +50%
                       </span>
                     </div>
                   </div>
@@ -1699,10 +1865,13 @@ export const PlayPage: React.FC = () => {
                           🏗️
                         </div>
                         <div className="mt-1 text-xs font-extrabold text-white">
-                          Sin productos propios activos aún
+                          {tr('Sin productos propios activos aún', 'No active own products yet')}
                         </div>
                         <p className="mt-0.5 text-[10px] leading-snug text-slate-400">
-                          Aterriza en tus casillas para activarlos y desbloquear servidores:
+                          {tr(
+                            'Aterriza en tus casillas para activarlos y desbloquear servidores:',
+                            'Land on your tiles to activate them and unlock servers:'
+                          )}
                         </p>
                         <div className="mt-2 grid grid-cols-2 gap-1">
                           {ownAllProducts.map((p) => {
@@ -1745,19 +1914,22 @@ export const PlayPage: React.FC = () => {
                               🤝
                             </span>
                             <span className="rounded-full bg-cyan-500/20 px-1.5 py-0.5 font-mono-num text-[8px] font-black text-cyan-300">
-                              {negotiableActiveProducts.length} activos
+                              {tr(
+                                `${negotiableActiveProducts.length} activos`,
+                                `${negotiableActiveProducts.length} active`
+                              )}
                             </span>
                           </div>
                           <div className="mt-2">
                             <div className="font-display text-[11px] font-black text-white">
-                              Bolsa 25%
+                              {tr('Bolsa 25%', '25% Market')}
                             </div>
                             <div className="mt-0.5 text-[9px] leading-tight text-slate-300">
-                              Compra acciones de rivales
+                              {tr('Compra acciones de rivales', 'Buy rival share blocks')}
                             </div>
                           </div>
                           <div className="mt-2 flex items-center justify-between text-[9px] font-extrabold text-cyan-300">
-                            <span>Explorar</span>
+                            <span>{tr('Explorar', 'Explore')}</span>
                             <span className="transition-transform group-hover:translate-x-0.5">→</span>
                           </div>
                         </button>
@@ -1778,14 +1950,14 @@ export const PlayPage: React.FC = () => {
                           </div>
                           <div className="mt-2">
                             <div className="font-display text-[11px] font-black text-white">
-                              Préstamos
+                              {tr('Préstamos', 'Loans')}
                             </div>
                             <div className="mt-0.5 text-[9px] leading-tight text-slate-300">
-                              Liquidez en Banca
+                              {tr('Liquidez en Banca', 'Bank liquidity')}
                             </div>
                           </div>
                           <div className="mt-2 flex items-center justify-between text-[9px] font-extrabold text-amber-300">
-                            <span>{isSpectator ? 'Ver Banca' : 'Solicitar'}</span>
+                            <span>{isSpectator ? tr('Ver Banca', 'View Bank') : tr('Solicitar', 'Request')}</span>
                             <span className="transition-transform group-hover:translate-x-0.5">→</span>
                           </div>
                         </button>
@@ -1821,7 +1993,11 @@ export const PlayPage: React.FC = () => {
                                 </span>
                               </div>
                               <div className="text-[10px] text-slate-400">
-                                Renta: <strong className="text-emerald-300">{formatMC(Math.round(prod.baseRentCents * (1 + 0.5 * totalSrv)))}</strong> • Tus bloques: {ownBlocks * 25}%
+                                {tr('Renta:', 'Rent:')}{' '}
+                                <strong className="text-emerald-300">
+                                  {tMc(Math.round(prod.baseRentCents * (1 + 0.5 * totalSrv)))}
+                                </strong>{' '}
+                                • {tr('Tus bloques:', 'Your blocks:')} {ownBlocks * 25}%
                               </div>
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
@@ -1832,9 +2008,12 @@ export const PlayPage: React.FC = () => {
                                   disabled={!connected}
                                   onClick={() => setReassignFromTile(prod.tileIndex)}
                                   className="btn-secondary text-[10px] py-1 px-2"
-                                  title="Reasignar servidor a otro producto propio"
+                                  title={tr(
+                                    'Reasignar servidor a otro producto propio',
+                                    'Reassign server to another own product'
+                                  )}
                                 >
-                                  ⇄ Mover
+                                  {tr('⇄ Mover', '⇄ Move')}
                                 </button>
                               )}
                               <button
@@ -1856,12 +2035,18 @@ export const PlayPage: React.FC = () => {
                                 }`}
                               >
                                 {isSpectator
-                                  ? '👁 Solo ver'
+                                  ? tr('👁 Solo ver', '👁 View only')
                                   : atMax
-                                    ? `✓ Máx (${sessionView.rules.maxServersPerProduct})`
+                                    ? tr(
+                                        `✓ Máx (${sessionView.rules.maxServersPerProduct})`,
+                                        `✓ Max (${sessionView.rules.maxServersPerProduct})`
+                                      )
                                     : !hasAllowance
-                                      ? `Cupo ${teamCommittedServers}/${serverAllowanceMax}`
-                                      : `🔑 +Srv (${formatMC(sessionView.rules.serverPriceCents, false)})`}
+                                      ? tr(
+                                          `Cupo ${teamCommittedServers}/${serverAllowanceMax}`,
+                                          `Quota ${teamCommittedServers}/${serverAllowanceMax}`
+                                        )
+                                      : `🔑 +Srv (${tMc(sessionView.rules.serverPriceCents, false)})`}
                               </button>
                             </div>
                           </div>
@@ -1877,13 +2062,14 @@ export const PlayPage: React.FC = () => {
               <section className="glass-card flex flex-1 flex-col items-center justify-center p-4 text-center">
                 <div className="text-3xl">🏆</div>
                 <div className="font-display mt-1 text-base font-black text-amber-300">
-                  PARTIDA FINALIZADA
+                  {tr('PARTIDA FINALIZADA', 'GAME FINISHED')}
                 </div>
                 <div className="mt-1 text-xs text-slate-200">
-                  Puesto Final: <strong className="text-white">#{myRanking?.rank ?? 1}</strong> •{' '}
-                  Patrimonio:{' '}
+                  {tr('Puesto Final:', 'Final Rank:')}{' '}
+                  <strong className="text-white">#{myRanking?.rank ?? 1}</strong> •{' '}
+                  {tr('Patrimonio:', 'Net Worth:')}{' '}
                   <strong className="font-mono-num text-emerald-400">
-                    {formatMC(myRanking?.netWorthCents ?? myTeam.cashCents)}
+                    {tMc(myRanking?.netWorthCents ?? myTeam.cashCents)}
                   </strong>
                 </div>
               </section>
@@ -1896,10 +2082,16 @@ export const PlayPage: React.FC = () => {
           <div data-testid="play-assets-panel" className="space-y-2">
             <div className="flex items-center justify-between text-[11px]">
               <span className="font-display font-extrabold uppercase text-cyan-400">
-                Tus 4 Productos ({ownActiveProducts.length}/4 Activos)
+                {tr(
+                  `Tus 4 Productos (${ownActiveProducts.length}/4 Activos)`,
+                  `Your 4 Products (${ownActiveProducts.length}/4 Active)`
+                )}
               </span>
               <span className="text-[10px] text-emerald-300">
-                Cupo Srv: {teamCommittedServers}/{serverAllowanceMax} (1/producto • reasignables)
+                {tr(
+                  `Cupo Srv: ${teamCommittedServers}/${serverAllowanceMax} (1/producto • reasignables)`,
+                  `Srv Quota: ${teamCommittedServers}/${serverAllowanceMax} (1/product • reassignable)`
+                )}
               </span>
             </div>
 
@@ -1949,19 +2141,22 @@ export const PlayPage: React.FC = () => {
                               : 'bg-slate-800 text-slate-400'
                           }`}
                         >
-                          {prod.active ? 'ACTIVO' : 'INACTIVO'}
+                          {prod.active ? tr('ACTIVO', 'ACTIVE') : tr('INACTIVO', 'INACTIVE')}
                         </span>
                       </div>
                       <div className="mt-0.5 font-mono-num text-[10px] text-slate-400">
-                        Valor {formatMC(prod.priceCents)} • Renta{' '}
+                        {tr('Valor', 'Value')} {tMc(prod.priceCents)} • {tr('Renta', 'Rent')}{' '}
                         <strong className="text-emerald-300">
-                          {formatMC(Math.round(prod.baseRentCents * (1 + 0.5 * totalSrv)))}
+                          {tMc(Math.round(prod.baseRentCents * (1 + 0.5 * totalSrv)))}
                         </strong>
                         {prod.active && ` • 🖥 ${totalSrv}/${sessionView.rules.maxServersPerProduct} • ${ownBlocks * 25}%`}
                         {shieldedCount > 0 && (
                           <span
                             className="ml-1 rounded bg-emerald-500/20 px-1 py-[0.5px] text-[9px] font-black text-emerald-300"
-                            title="Servidor recuperado y blindado (inmune a robos)"
+                            title={tr(
+                              'Servidor recuperado y blindado (inmune a robos)',
+                              'Recovered and shielded server (immune to theft)'
+                            )}
                           >
                             🛡️×{shieldedCount}
                           </span>
@@ -1989,7 +2184,7 @@ export const PlayPage: React.FC = () => {
                                 isCaptain ? 'btn-success' : 'btn-secondary opacity-60'
                               }`}
                             >
-                              {isCaptain ? '🔑 Código (3)' : '👁 Pendiente'}
+                              {isCaptain ? tr('🔑 Código (3)', '🔑 Code (3)') : tr('👁 Pendiente', '👁 Pending')}
                             </button>
                           );
                         }
@@ -2006,10 +2201,10 @@ export const PlayPage: React.FC = () => {
                               }`}
                             >
                               {failedRemotePityThisRound
-                                ? 'Fallado'
+                                ? tr('Fallado', 'Missed')
                                 : isSpectator
-                                  ? '👁 Solo ver'
-                                  : '🧠 Adquirir'}
+                                  ? tr('👁 Solo ver', '👁 View only')
+                                  : tr('🧠 Adquirir', '🧠 Acquire')}
                             </button>
                           );
                         }
@@ -2044,11 +2239,11 @@ export const PlayPage: React.FC = () => {
                           }`}
                         >
                           {isSpectator
-                            ? 'Solo ver'
+                            ? tr('Solo ver', 'View only')
                             : atMax
-                              ? 'Máx'
+                              ? tr('Máx', 'Max')
                               : !hasAllowance
-                                ? 'Cupo'
+                                ? tr('Cupo', 'Quota')
                                 : '🔑 +Srv'}
                         </button>
                       </div>
@@ -2070,12 +2265,18 @@ export const PlayPage: React.FC = () => {
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="font-display text-[10px] font-extrabold uppercase text-fuchsia-300">
-                        👾 Hackear Servidor Rival (0 MC)
+                        {tr('👾 Hackear Servidor Rival (0 MC)', '👾 Hack Rival Server (0 MC)')}
                       </div>
                       <div className="mt-0.5 text-[10px] text-slate-300 leading-snug">
                         {ownProductsWithServerSpace.length > 0
-                          ? 'Ingresa el código de 4 caracteres activado por otra empresa para robar su servidor a uno de tus productos activos.'
-                          : 'Ingresa el código de 4 caracteres activado por otra empresa para sabotear/desactivar su servidor (activa un producto propio para robarlo).'}
+                          ? tr(
+                              'Ingresa el código de 4 caracteres activado por otra empresa para robar su servidor a uno de tus productos activos.',
+                              'Enter the 4-character code activated by another company to steal its server onto one of your active products.'
+                            )
+                          : tr(
+                              'Ingresa el código de 4 caracteres activado por otra empresa para sabotear/desactivar su servidor (activa un producto propio para robarlo).',
+                              'Enter the 4-character code activated by another company to sabotage/disable its server (activate an own product to steal it).'
+                            )}
                       </div>
                     </div>
                     <button
@@ -2091,10 +2292,10 @@ export const PlayPage: React.FC = () => {
                       className="shrink-0 rounded-lg border border-fuchsia-400/70 bg-fuchsia-600/85 px-2.5 py-1.5 text-[10px] font-black text-white shadow hover:bg-fuchsia-500 disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       {isSpectator
-                        ? '👁 Solo ver'
+                        ? tr('👁 Solo ver', '👁 View only')
                         : sessionView.phase !== 'INVEST'
-                          ? 'Fase INVEST'
-                          : '👾 Hackear'}
+                          ? tr('Fase INVEST', 'INVEST Phase')
+                          : tr('👾 Hackear', '👾 Hack')}
                     </button>
                   </div>
                 )}
@@ -2105,9 +2306,14 @@ export const PlayPage: React.FC = () => {
                     className="space-y-1.5 border-t border-fuchsia-500/25 pt-2"
                   >
                     <div className="flex items-center justify-between text-[10px] font-extrabold uppercase text-rose-300">
-                      <span>⚠ Servidores Hackeados — Recuperables</span>
+                      <span>
+                        {tr(
+                          '⚠ Servidores Hackeados — Recuperables',
+                          '⚠ Hacked Servers — Recoverable'
+                        )}
+                      </span>
                       <span className="font-mono-num text-emerald-300">
-                        Blindaje: {formatMC(serverRecoveryCostCents)}
+                        {tr('Blindaje:', 'Shield:')} {tMc(serverRecoveryCostCents)}
                       </span>
                     </div>
                     {myHackedVictimUpgrades.map((h) => {
@@ -2130,12 +2336,17 @@ export const PlayPage: React.FC = () => {
                               👾{' '}
                               {h.hackedByCompanyId
                                 ? COMPANIES[h.hackedByCompanyId].shortName
-                                : 'Rival'}{' '}
-                              hackeó <strong className="font-mono-num">{h.codeUsed}</strong> en{' '}
+                                : tr('Rival', 'Rival')}{' '}
+                              {tr('hackeó', 'hacked')}{' '}
+                              <strong className="font-mono-num">{h.codeUsed}</strong>{' '}
+                              {tr('en', 'on')}{' '}
                               {sessionView.products[h.tileIndex]?.name ?? `#${h.tileIndex}`}
                             </div>
                             <div className="text-[9px] text-rose-200/85">
-                              Paga {formatMC(serverRecoveryCostCents)} en INVEST para recuperarlo y blindarlo (no podrá volver a ser robado).
+                              {tr(
+                                `Paga ${tMc(serverRecoveryCostCents)} en INVEST para recuperarlo y blindarlo (no podrá volver a ser robado).`,
+                                `Pay ${tMc(serverRecoveryCostCents)} during INVEST to recover and permanently shield it (cannot be stolen again).`
+                              )}
                             </div>
                           </div>
                           <button
@@ -2146,12 +2357,15 @@ export const PlayPage: React.FC = () => {
                             className="shrink-0 rounded-lg border border-emerald-400/70 bg-emerald-600 px-2.5 py-1.5 text-[10px] font-black text-white shadow hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed"
                           >
                             {recoveringUpgradeId === h.id
-                              ? 'Blindando...'
+                              ? tr('Blindando...', 'Shielding...')
                               : isSpectator
-                                ? '👁 Solo ver'
+                                ? tr('👁 Solo ver', '👁 View only')
                                 : sessionView.phase !== 'INVEST'
-                                  ? 'En INVEST'
-                                  : `🛡️ Recuperar (${formatMC(serverRecoveryCostCents, false)} MC)`}
+                                  ? tr('En INVEST', 'In INVEST')
+                                  : tr(
+                                      `🛡️ Recuperar (${tMc(serverRecoveryCostCents, false)} MC)`,
+                                      `🛡️ Recover (${tMc(serverRecoveryCostCents, false)} MC)`
+                                    )}
                           </button>
                         </div>
                       );
@@ -2165,7 +2379,10 @@ export const PlayPage: React.FC = () => {
                     className="space-y-1 border-t border-emerald-500/25 pt-1.5 text-[10px]"
                   >
                     <div className="font-extrabold uppercase text-emerald-300">
-                      🛡️ Servidores Recuperados y Blindados ({myShieldedServers.length})
+                      {tr(
+                        `🛡️ Servidores Recuperados y Blindados (${myShieldedServers.length})`,
+                        `🛡️ Recovered & Shielded Servers (${myShieldedServers.length})`
+                      )}
                     </div>
                     {myShieldedServers.slice(0, 4).map((h) => (
                       <div
@@ -2173,8 +2390,10 @@ export const PlayPage: React.FC = () => {
                         className="flex items-center justify-between gap-2 rounded bg-emerald-950/60 border border-emerald-500/35 px-2 py-1 text-emerald-200"
                       >
                         <span className="truncate">
-                          🛡️ <strong className="font-mono-num">{h.codeUsed}</strong> en{' '}
-                          {sessionView.products[h.tileIndex]?.name ?? `#${h.tileIndex}`} — Inmune a robos
+                          🛡️ <strong className="font-mono-num">{h.codeUsed}</strong>{' '}
+                          {tr('en', 'on')}{' '}
+                          {sessionView.products[h.tileIndex]?.name ?? `#${h.tileIndex}`} —{' '}
+                          {tr('Inmune a robos', 'Immune to theft')}
                         </span>
                         <span className="font-mono-num text-[9px] text-emerald-300 shrink-0">
                           R{h.recoveredAtRound ?? h.roundId}
@@ -2192,13 +2411,14 @@ export const PlayPage: React.FC = () => {
                         className="flex items-center justify-between gap-2 rounded bg-slate-950/75 px-2 py-1 text-emerald-200"
                       >
                         <span className="truncate">
-                          ✓ Hackeaste <strong className="font-mono-num">{h.codeUsed}</strong> de{' '}
-                          {COMPANIES[h.companyId].shortName}
+                          {tr('✓ Hackeaste', '✓ Hacked')}{' '}
+                          <strong className="font-mono-num">{h.codeUsed}</strong>{' '}
+                          {tr('de', 'from')} {COMPANIES[h.companyId].shortName}
                           {h.status === 'RECOVERED_SHIELDED'
-                            ? ' (Recuperado por víctima)'
+                            ? tr(' (Recuperado por víctima)', ' (Recovered by victim)')
                             : h.hackedToTileIndex != null
                               ? ` → ${sessionView.products[h.hackedToTileIndex]?.name ?? `#${h.hackedToTileIndex}`}`
-                              : ' (Sabotaje)'}
+                              : tr(' (Sabotaje)', ' (Sabotage)')}
                         </span>
                         <span className="font-mono-num text-[9px] text-slate-400 shrink-0">
                           R{h.hackedAtRound ?? h.roundId}
@@ -2213,7 +2433,7 @@ export const PlayPage: React.FC = () => {
             {rivalShareProducts.length > 0 && (
               <div className="pt-1 border-t border-slate-800">
                 <div className="text-[10px] font-bold uppercase text-amber-300 mb-1">
-                  Participaciones 25% en Rivales
+                  {tr('Participaciones 25% en Rivales', '25% Stakes in Rivals')}
                 </div>
                 <div className="space-y-1">
                   {rivalShareProducts.map((p) => {
@@ -2245,10 +2465,13 @@ export const PlayPage: React.FC = () => {
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-display text-[10px] font-extrabold uppercase text-amber-400">
-                    Ofertas Recibidas ({incomingOffers.length})
+                    {tr(
+                      `Ofertas Recibidas (${incomingOffers.length})`,
+                      `Incoming Offers (${incomingOffers.length})`
+                    )}
                   </span>
                   <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
-                    Máx 1 por empresa
+                    {tr('Máx 1 por empresa', 'Max 1 per company')}
                   </span>
                 </div>
                 {incomingOffers.map((off) => {
@@ -2264,18 +2487,25 @@ export const PlayPage: React.FC = () => {
                       <div className="flex items-center justify-between gap-2 font-bold text-white">
                         <span className="flex items-center gap-1.5 min-w-0">
                           <CompanyLogo companyId={off.buyerCompanyId} size="xs" />
-                          <span className="truncate">25% de {pName}</span>
+                          <span className="truncate">{tr(`25% de ${pName}`, `25% of ${pName}`)}</span>
                         </span>
                         <span className="font-mono-num text-amber-300 shrink-0">
-                          {formatMC(off.priceCents)}
+                          {tMc(off.priceCents)}
                         </span>
                       </div>
                       <div className="mt-0.5 text-[10px] text-slate-300">
-                        De: <strong style={{ color: buyerMeta.color }}>{buyerMeta.name}</strong>{' '}
-                        (Efectivo R{sessionView.currentRoundId + 1})
+                        {tr('De:', 'From:')}{' '}
+                        <strong style={{ color: buyerMeta.color }}>{buyerMeta.name}</strong>{' '}
+                        {tr(
+                          `(Efectivo R${sessionView.currentRoundId + 1})`,
+                          `(Effective R${sessionView.currentRoundId + 1})`
+                        )}
                       </div>
                       <div className="mt-0.5 text-[9px] text-amber-200/85">
-                        ⌛ Responde antes de que cierre la ventana INVEST o expirará automáticamente.
+                        {tr(
+                          '⌛ Responde antes de que cierre la ventana INVEST o expirará automáticamente.',
+                          '⌛ Respond before the INVEST window closes or it will expire automatically.'
+                        )}
                       </div>
                       <div className="mt-2 grid grid-cols-2 gap-1.5">
                         <button
@@ -2290,12 +2520,17 @@ export const PlayPage: React.FC = () => {
                               decision: 'ACCEPT',
                             });
                             if (ack.ok) {
-                              setFeedbackMsg('Oferta de 25% aceptada (efectivo próxima ronda).');
+                              setFeedbackMsg(
+                                tr(
+                                  'Oferta de 25% aceptada (efectivo próxima ronda).',
+                                  '25% offer accepted (effective next round).'
+                                )
+                              );
                             }
                           }}
                           className="btn-success text-xs py-1.5"
                         >
-                          ✓ Aceptar
+                          {tr('✓ Aceptar', '✓ Accept')}
                         </button>
                         <button
                           type="button"
@@ -2311,7 +2546,7 @@ export const PlayPage: React.FC = () => {
                           }}
                           className="btn-danger text-xs py-1.5"
                         >
-                          ✕ Rechazar
+                          {tr('✕ Rechazar', '✕ Reject')}
                         </button>
                       </div>
                     </div>
@@ -2323,10 +2558,14 @@ export const PlayPage: React.FC = () => {
             <section className="glass-card p-3 text-xs space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-display text-[10px] font-extrabold uppercase text-cyan-400">
-                  Ofertar 25% en Productos Activos {sessionView.phase !== 'INVEST' ? '(Fase INVEST)' : ''}
+                  {tr('Ofertar 25% en Productos Activos', 'Offer 25% on Active Products')}
+                  {sessionView.phase !== 'INVEST' ? tr(' (Fase INVEST)', ' (INVEST Phase)') : ''}
                 </span>
                 <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 font-mono-num text-[9px] font-bold text-cyan-300">
-                  Máx 1/ronda · {negotiableActiveProducts.length} disp.
+                  {tr(
+                    `Máx 1/ronda · ${negotiableActiveProducts.length} disp.`,
+                    `Max 1/round · ${negotiableActiveProducts.length} avail.`
+                  )}
                 </span>
               </div>
 
@@ -2341,20 +2580,37 @@ export const PlayPage: React.FC = () => {
                 >
                   {myPendingSentOffer ? (
                     <>
-                      ⏳ <strong>Oferta pendiente de respuesta</strong> (25% de{' '}
-                      {sessionView.products[myPendingSentOffer.tileIndex]?.name ??
-                        `#${myPendingSentOffer.tileIndex}`}
-                      ). No puedes enviar otra oferta hasta recibir respuesta o cerrar la ventana de inversión (si no responden antes del cierre, expirará automáticamente).
+                      ⏳ <strong>{tr('Oferta pendiente de respuesta', 'Offer awaiting response')}</strong> (
+                      {tr(
+                        `25% de ${sessionView.products[myPendingSentOffer.tileIndex]?.name ?? `#${myPendingSentOffer.tileIndex}`}`,
+                        `25% of ${sessionView.products[myPendingSentOffer.tileIndex]?.name ?? `#${myPendingSentOffer.tileIndex}`}`
+                      )}
+                      ).{' '}
+                      {tr(
+                        'No puedes enviar otra oferta hasta recibir respuesta o cerrar la ventana de inversión (si no responden antes del cierre, expirará automáticamente).',
+                        'You cannot send another offer until you receive a response or the investment window closes (if unanswered before close, it expires automatically).'
+                      )}
                     </>
                   ) : myOfferThisRound ? (
                     <>
-                      🔒 <strong>Cupo de oferta utilizado en Ronda {sessionView.currentRoundId}</strong> (
+                      🔒{' '}
+                      <strong>
+                        {tr(
+                          `Cupo de oferta utilizado en Ronda ${sessionView.currentRoundId}`,
+                          `Offer quota used in Round ${sessionView.currentRoundId}`
+                        )}
+                      </strong>{' '}
+                      (
                       {myOfferThisRound.status === 'ACCEPTED'
-                        ? 'Aceptada'
+                        ? tr('Aceptada', 'Accepted')
                         : myOfferThisRound.status === 'REJECTED'
-                          ? 'Rechazada'
-                          : 'Expirada'}
-                      ). Espera a que se habilite la próxima fase de inversión para enviar otra oferta.
+                          ? tr('Rechazada', 'Rejected')
+                          : tr('Expirada', 'Expired')}
+                      ).{' '}
+                      {tr(
+                        'Espera a que se habilite la próxima fase de inversión para enviar otra oferta.',
+                        'Wait until the next investment phase opens to send another offer.'
+                      )}
                     </>
                   ) : null}
                 </div>
@@ -2389,7 +2645,7 @@ export const PlayPage: React.FC = () => {
                               #{p.tileIndex} {p.name}
                             </div>
                             <div className="font-mono-num text-[8px] text-slate-300">
-                              {fc.badge} • R:{formatMC(Math.round(p.baseRentCents * (1 + 0.5 * (p.servers + p.pendingServersNextRound))), false)} MC
+                              {fc.badge} • R:{tMc(Math.round(p.baseRentCents * (1 + 0.5 * (p.servers + p.pendingServersNextRound))), false)} MC
                             </div>
                           </div>
                         </button>
@@ -2429,7 +2685,7 @@ export const PlayPage: React.FC = () => {
                               .length ?? 0;
                           return (
                             <option key={cid} value={cid}>
-                              Vende: {COMPANIES[cid].shortName} ({sellerBlocksCnt * 25}%)
+                              {tr('Vende:', 'Seller:')} {COMPANIES[cid].shortName} ({sellerBlocksCnt * 25}%)
                             </option>
                           );
                         })}
@@ -2442,7 +2698,7 @@ export const PlayPage: React.FC = () => {
                         disabled={!isCaptain || offerLockedThisRound}
                         value={offerPriceMc}
                         onChange={(e) => setOfferPriceMc(e.target.value)}
-                        placeholder="Precio MC"
+                        placeholder={tr('Precio MC', 'Price MC')}
                         className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 font-mono-num text-xs text-white disabled:opacity-55 disabled:cursor-not-allowed"
                       />
                     </div>
@@ -2468,24 +2724,36 @@ export const PlayPage: React.FC = () => {
                       });
                       if (ack.ok) {
                         setFeedbackMsg(
-                          `Oferta privada de 25% enviada a ${COMPANIES[offerSellerId].shortName}.`
+                          tr(
+                            `Oferta privada de 25% enviada a ${COMPANIES[offerSellerId].shortName}.`,
+                            `Private 25% offer sent to ${COMPANIES[offerSellerId].shortName}.`
+                          )
                         );
                       }
                     }}
                     className="btn-primary w-full py-2 text-xs"
                   >
                     {isSpectator
-                      ? '👁 Modo Espectador (Solo Ver)'
+                      ? tr('👁 Modo Espectador (Solo Ver)', '👁 Spectator Mode (View Only)')
                       : myPendingSentOffer
-                        ? '⏳ Esperando respuesta de tu oferta...'
+                        ? tr('⏳ Esperando respuesta de tu oferta...', '⏳ Waiting for offer response...')
                         : myOfferThisRound
-                          ? `🔒 1 oferta ya usada en Ronda ${sessionView.currentRoundId}`
-                          : `Enviar Oferta (${offerPriceMc} MC por 25%)`}
+                          ? tr(
+                              `🔒 1 oferta ya usada en Ronda ${sessionView.currentRoundId}`,
+                              `🔒 1 offer already used in Round ${sessionView.currentRoundId}`
+                            )
+                          : tr(
+                              `Enviar Oferta (${offerPriceMc} MC por 25%)`,
+                              `Send Offer (${offerPriceMc} MC for 25%)`
+                            )}
                   </button>
                 </>
               ) : (
                 <div className="text-[11px] italic text-slate-400">
-                  Aún no hay productos activos de otras empresas disponibles para ofertar el 25%.
+                  {tr(
+                    'Aún no hay productos activos de otras empresas disponibles para ofertar el 25%.',
+                    'No active products from other companies are available for 25% offers yet.'
+                  )}
                 </div>
               )}
             </section>
@@ -2493,7 +2761,10 @@ export const PlayPage: React.FC = () => {
             {mySentOffers.length > 0 && (
               <section className="glass-card p-2.5 text-xs space-y-1.5">
                 <div className="font-display text-[10px] font-extrabold uppercase text-slate-400">
-                  Mis Ofertas Enviadas ({mySentOffers.length})
+                  {tr(
+                    `Mis Ofertas Enviadas (${mySentOffers.length})`,
+                    `My Sent Offers (${mySentOffers.length})`
+                  )}
                 </div>
                 <div className="space-y-1">
                   {mySentOffers.map((off) => {
@@ -2509,7 +2780,7 @@ export const PlayPage: React.FC = () => {
                           </span>{' '}
                           25% {pName} ({COMPANIES[off.sellerCompanyId].badge}) ·{' '}
                           <strong className="font-mono-num text-white">
-                            {formatMC(off.priceCents, false)} MC
+                            {tMc(off.priceCents, false)} MC
                           </strong>
                         </span>
                         <span
@@ -2526,14 +2797,16 @@ export const PlayPage: React.FC = () => {
                           }`}
                         >
                           {off.status === 'ACCEPTED'
-                            ? '✓ ACEPTADA'
+                            ? tr('✓ ACEPTADA', '✓ ACCEPTED')
                             : off.status === 'REJECTED'
-                              ? '✕ RECHAZADA'
+                              ? tr('✕ RECHAZADA', '✕ REJECTED')
                               : off.status === 'PENDING'
-                                ? '⏳ PENDIENTE'
-                                : off.status === 'EXPIRED'
-                                  ? '⌛ EXPIRADA'
-                                  : off.status}
+                                ? tr('⏳ PENDIENTE', '⏳ PENDING')
+                                : off.status === 'COUNTERED'
+                                  ? tr('⇄ CONTRAOFERTA', '⇄ COUNTERED')
+                                  : off.status === 'EXPIRED'
+                                    ? tr('⌛ EXPIRADA', '⌛ EXPIRED')
+                                    : off.status}
                         </span>
                       </div>
                     );
@@ -2550,7 +2823,10 @@ export const PlayPage: React.FC = () => {
             {myOpenDebts.length > 0 && (
               <div className="space-y-1.5">
                 <div className="font-display text-[10px] font-extrabold uppercase text-rose-400">
-                  Obligaciones en Mora ({myOpenDebts.length})
+                  {tr(
+                    `Obligaciones en Mora (${myOpenDebts.length})`,
+                    `Overdue Obligations (${myOpenDebts.length})`
+                  )}
                 </div>
                 {myOpenDebts.map((rec) => (
                   <div
@@ -2559,7 +2835,7 @@ export const PlayPage: React.FC = () => {
                   >
                     <div className="min-w-0">
                       <div className="font-bold text-rose-200 truncate">
-                        A {rec.beneficiaryId}: {formatMC(rec.remainingAmountCents)}
+                        {tr('A', 'To')} {rec.beneficiaryId}: {tMc(rec.remainingAmountCents)}
                       </div>
                       <div className="text-[10px] text-rose-300 truncate">{rec.description}</div>
                     </div>
@@ -2574,12 +2850,17 @@ export const PlayPage: React.FC = () => {
                           receivableId: rec.id,
                         });
                         if (ack.ok) {
-                          setFeedbackMsg('Abono a obligación en mora registrado.');
+                          setFeedbackMsg(
+                            tr(
+                              'Abono a obligación en mora registrado.',
+                              'Overdue obligation payment recorded.'
+                            )
+                          );
                         }
                       }}
                       className="btn-success text-[11px] py-1.5 px-2.5 shrink-0"
                     >
-                      Saldar
+                      {tr('Saldar', 'Settle')}
                     </button>
                   </div>
                 ))}
@@ -2589,7 +2870,10 @@ export const PlayPage: React.FC = () => {
             {myPoliceFines.length > 0 && (
               <div data-testid="play-police-fines-list" className="space-y-1">
                 <div className="text-[10px] font-bold uppercase text-blue-300">
-                  🚔 Multas Policiales Recibidas ({myPoliceFines.length})
+                  {tr(
+                    `🚔 Multas Policiales Recibidas (${myPoliceFines.length})`,
+                    `🚔 Police Fines Received (${myPoliceFines.length})`
+                  )}
                 </div>
                 {myPoliceFines.slice(0, 4).map((f) => (
                   <div
@@ -2597,13 +2881,15 @@ export const PlayPage: React.FC = () => {
                     className="rounded-xl border border-blue-500/45 bg-blue-950/40 px-2.5 py-1.5 text-[11px]"
                   >
                     <div className="flex items-center justify-between font-bold text-blue-100">
-                      <span>🚔 Multa obligatoria: -{formatMC(f.finedAmountCents ?? 0)}</span>
+                      <span>
+                        {tr('🚔 Multa obligatoria:', '🚔 Mandatory fine:')} -{tMc(f.finedAmountCents ?? 0)}
+                      </span>
                       <span className="font-mono-num text-[9px] text-blue-300">
                         R{f.finedAtRound ?? f.roundId}
                       </span>
                     </div>
                     <div className="mt-0.5 text-[10px] text-slate-300">
-                      {f.fineReason || f.title}
+                      {f.fineReason || (isEn && f.titleEn ? f.titleEn : f.title)}
                     </div>
                   </div>
                 ))}
@@ -2613,10 +2899,13 @@ export const PlayPage: React.FC = () => {
             <section className="glass-card p-3 text-xs space-y-2">
               <div className="flex items-center justify-between">
                 <span className="font-display text-[10px] font-extrabold uppercase text-cyan-400">
-                  Solicitar Préstamo Bancario
+                  {tr('Solicitar Préstamo Bancario', 'Request Bank Loan')}
                 </span>
                 <span className="text-[10px] text-slate-400">
-                  Máx 1/ronda · 10% • {sessionView.rules.loanTermRounds} rondas
+                  {tr(
+                    `Máx 1/ronda · 10% • ${sessionView.rules.loanTermRounds} rondas`,
+                    `Max 1/round · 10% • ${sessionView.rules.loanTermRounds} rounds`
+                  )}
                 </span>
               </div>
 
@@ -2631,19 +2920,35 @@ export const PlayPage: React.FC = () => {
                 >
                   {myPendingLoan ? (
                     <>
-                      ⏳ <strong>Solicitud en revisión por la Banca</strong> ({formatMC(myPendingLoan.principalCents)}). No puedes solicitar otro préstamo hasta que responda o cierre la ventana de inversión (si no responde antes del cierre, expirará automáticamente).
+                      ⏳ <strong>{tr('Solicitud en revisión por la Banca', 'Request under Bank review')}</strong> (
+                      {tMc(myPendingLoan.principalCents)}).{' '}
+                      {tr(
+                        'No puedes solicitar otro préstamo hasta que responda o cierre la ventana de inversión (si no responde antes del cierre, expirará automáticamente).',
+                        'You cannot request another loan until the Bank responds or the investment window closes (if unanswered before close, it expires automatically).'
+                      )}
                     </>
                   ) : myLoanThisRound ? (
                     <>
-                      🔒 <strong>Cupo de préstamo utilizado en Ronda {sessionView.currentRoundId}</strong> (
+                      🔒{' '}
+                      <strong>
+                        {tr(
+                          `Cupo de préstamo utilizado en Ronda ${sessionView.currentRoundId}`,
+                          `Loan quota used in Round ${sessionView.currentRoundId}`
+                        )}
+                      </strong>{' '}
+                      (
                       {myLoanThisRound.status === 'ACTIVE' || myLoanThisRound.status === 'REPAID'
-                        ? 'Aprobado'
+                        ? tr('Aprobado', 'Approved')
                         : myLoanThisRound.status === 'REJECTED'
-                          ? 'Rechazado'
+                          ? tr('Rechazado', 'Rejected')
                           : myLoanThisRound.status === 'EXPIRED'
-                            ? 'Expirado sin respuesta'
+                            ? tr('Expirado sin respuesta', 'Expired unanswered')
                             : myLoanThisRound.status}
-                      ). Espera a que se habilite la próxima fase de inversión para solicitar otro.
+                      ).{' '}
+                      {tr(
+                        'Espera a que se habilite la próxima fase de inversión para solicitar otro.',
+                        'Wait until the next investment phase opens to request another.'
+                      )}
                     </>
                   ) : null}
                 </div>
@@ -2695,18 +3000,29 @@ export const PlayPage: React.FC = () => {
                       principalCents: toCents(Number(loanPrincipalMc)),
                     });
                     if (ack.ok) {
-                      setFeedbackMsg('Solicitud de préstamo enviada a la Banca (/bank).');
+                      setFeedbackMsg(
+                        tr(
+                          'Solicitud de préstamo enviada a la Banca (/bank).',
+                          'Loan request sent to the Bank (/bank).'
+                        )
+                      );
                     }
                   }}
                   className="btn-primary flex-1 py-2 text-xs"
                 >
                   {isSpectator
-                    ? '👁 Modo Espectador (Solo Ver)'
+                    ? tr('👁 Modo Espectador (Solo Ver)', '👁 Spectator Mode (View Only)')
                     : myPendingLoan
-                      ? '⏳ Esperando respuesta de Banca...'
+                      ? tr('⏳ Esperando respuesta de Banca...', '⏳ Waiting for Bank response...')
                       : myLoanThisRound
-                        ? `🔒 1 préstamo ya usado en Ronda ${sessionView.currentRoundId}`
-                        : `Pedir ${loanPrincipalMc} MC (Dev. ${Math.round(Number(loanPrincipalMc) * 1.1)})`}
+                        ? tr(
+                            `🔒 1 préstamo ya usado en Ronda ${sessionView.currentRoundId}`,
+                            `🔒 1 loan already used in Round ${sessionView.currentRoundId}`
+                          )
+                        : tr(
+                            `Pedir ${loanPrincipalMc} MC (Dev. ${Math.round(Number(loanPrincipalMc) * 1.1)})`,
+                            `Borrow ${loanPrincipalMc} MC (Repay ${Math.round(Number(loanPrincipalMc) * 1.1)})`
+                          )}
                 </button>
               </div>
             </section>
@@ -2714,7 +3030,10 @@ export const PlayPage: React.FC = () => {
             {pendingLoans.length > 0 && (
               <div className="space-y-1">
                 <div className="text-[10px] font-bold uppercase text-amber-300">
-                  Solicitudes en Revisión ({pendingLoans.length})
+                  {tr(
+                    `Solicitudes en Revisión (${pendingLoans.length})`,
+                    `Requests Under Review (${pendingLoans.length})`
+                  )}
                 </div>
                 {pendingLoans.map((ln) => (
                   <div
@@ -2722,9 +3041,12 @@ export const PlayPage: React.FC = () => {
                     className="flex items-center justify-between rounded-xl border border-amber-400/40 bg-amber-950/30 px-2.5 py-1.5 text-xs"
                   >
                     <span className="text-amber-100">
-                      ⏳ Solicitud de <strong>{formatMC(ln.principalCents)}</strong> (R{ln.roundRequested})
+                      {tr('⏳ Solicitud de', '⏳ Request for')}{' '}
+                      <strong>{tMc(ln.principalCents)}</strong> (R{ln.roundRequested})
                     </span>
-                    <span className="text-[10px] font-bold text-amber-300">En Banca...</span>
+                    <span className="text-[10px] font-bold text-amber-300">
+                      {tr('En Banca...', 'At Bank...')}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -2733,7 +3055,7 @@ export const PlayPage: React.FC = () => {
             {activeLoans.length > 0 && (
               <div className="space-y-1.5">
                 <div className="text-[10px] font-bold uppercase text-slate-400">
-                  Préstamos Activos ({activeLoans.length})
+                  {tr(`Préstamos Activos (${activeLoans.length})`, `Active Loans (${activeLoans.length})`)}
                 </div>
                 {activeLoans.map((ln) => (
                   <div
@@ -2741,7 +3063,8 @@ export const PlayPage: React.FC = () => {
                     className="flex items-center justify-between rounded-xl bg-slate-900/90 px-2.5 py-2 text-xs"
                   >
                     <span>
-                      Saldo: <strong>{formatMC(ln.remainingDueCents)}</strong> (Vence R{ln.dueRound})
+                      {tr('Saldo:', 'Balance:')} <strong>{tMc(ln.remainingDueCents)}</strong> (
+                      {tr(`Vence R${ln.dueRound}`, `Due R${ln.dueRound}`)})
                     </span>
                     <button
                       type="button"
@@ -2761,7 +3084,7 @@ export const PlayPage: React.FC = () => {
                       }}
                       className="btn-secondary text-[10px] py-1 px-2"
                     >
-                      Amortizar
+                      {tr('Amortizar', 'Repay')}
                     </button>
                   </div>
                 ))}
@@ -2771,7 +3094,10 @@ export const PlayPage: React.FC = () => {
             {expiredLoans.length > 0 && (
               <div data-testid="play-expired-loans-list" className="space-y-1">
                 <div className="text-[10px] font-bold uppercase text-slate-400">
-                  Solicitudes Expiradas sin Respuesta ({expiredLoans.length})
+                  {tr(
+                    `Solicitudes Expiradas sin Respuesta (${expiredLoans.length})`,
+                    `Unanswered Expired Requests (${expiredLoans.length})`
+                  )}
                 </div>
                 {expiredLoans.slice(0, 3).map((ln) => (
                   <div
@@ -2779,7 +3105,12 @@ export const PlayPage: React.FC = () => {
                     className="rounded-xl border border-slate-700 bg-slate-900/80 px-2.5 py-1.5 text-[11px]"
                   >
                     <div className="flex items-center justify-between font-bold text-slate-300">
-                      <span>⌛ Préstamo {formatMC(ln.principalCents)} expirado</span>
+                      <span>
+                        {tr(
+                          `⌛ Préstamo ${tMc(ln.principalCents)} expirado`,
+                          `⌛ Loan ${tMc(ln.principalCents)} expired`
+                        )}
+                      </span>
                       <span className="font-mono-num text-[9px] text-slate-400">
                         R{ln.roundRequested}
                       </span>
@@ -2795,7 +3126,10 @@ export const PlayPage: React.FC = () => {
             {rejectedLoans.length > 0 && (
               <div data-testid="play-rejected-loans-list" className="space-y-1">
                 <div className="text-[10px] font-bold uppercase text-rose-400">
-                  Solicitudes Rechazadas ({rejectedLoans.length})
+                  {tr(
+                    `Solicitudes Rechazadas (${rejectedLoans.length})`,
+                    `Rejected Requests (${rejectedLoans.length})`
+                  )}
                 </div>
                 {rejectedLoans.slice(0, 3).map((ln) => (
                   <div
@@ -2803,7 +3137,12 @@ export const PlayPage: React.FC = () => {
                     className="rounded-xl border border-rose-500/45 bg-rose-950/40 px-2.5 py-1.5 text-[11px]"
                   >
                     <div className="flex items-center justify-between font-bold text-rose-200">
-                      <span>🚫 Préstamo {formatMC(ln.principalCents)} rechazado</span>
+                      <span>
+                        {tr(
+                          `🚫 Préstamo ${tMc(ln.principalCents)} rechazado`,
+                          `🚫 Loan ${tMc(ln.principalCents)} rejected`
+                        )}
+                      </span>
                       <span className="font-mono-num text-[9px] text-rose-300">
                         R{ln.roundRequested}
                       </span>
@@ -2829,7 +3168,7 @@ export const PlayPage: React.FC = () => {
             {
               id: 'TURN' as const,
               icon: '🎯',
-              label: 'Turno',
+              label: tr('Turno', 'Turn'),
               badge:
                 isCaptain &&
                 ((sessionView.phase === 'ROLL' && !hasRolledThisRound) ||
@@ -2842,21 +3181,21 @@ export const PlayPage: React.FC = () => {
             {
               id: 'ASSETS' as const,
               icon: '🏢',
-              label: 'Activos',
+              label: tr('Activos', 'Assets'),
               badge: `${ownActiveProducts.length}/4`,
               badgeColor: 'bg-slate-800 text-cyan-300',
             },
             {
               id: 'MARKET' as const,
               icon: '🤝',
-              label: 'Bolsa 25%',
+              label: tr('Bolsa 25%', '25% Market'),
               badge: incomingOffers.length > 0 ? String(incomingOffers.length) : null,
               badgeColor: 'bg-amber-400 text-slate-950',
             },
             {
               id: 'BANK' as const,
               icon: '🏦',
-              label: 'Banca',
+              label: tr('Banca', 'Bank'),
               badge: myOpenDebts.length > 0 ? String(myOpenDebts.length) : null,
               badgeColor: 'bg-rose-500 text-white',
             },
@@ -2919,7 +3258,7 @@ export const PlayPage: React.FC = () => {
                 <CompanyLogo companyId={myCompanyId} size="sm" />
                 <div className="min-w-0 leading-tight">
                   <div className="font-display text-[11px] font-black uppercase text-emerald-400">
-                    🧠 Adquirir Casilla (0 MC)
+                    {tr('🧠 Adquirir Casilla (0 MC)', '🧠 Acquire Tile (0 MC)')}
                   </div>
                   <div className="text-xs font-extrabold text-white truncate">
                     P{getCompanyProductNumber(myCompanyId, activeQuiz.tileIndex, sessionView.tiles) ?? 1} • #{activeQuiz.tileIndex} {activeQuiz.productName}
@@ -2969,22 +3308,29 @@ export const PlayPage: React.FC = () => {
                   className="rounded-xl border-2 border-emerald-400 bg-emerald-950/60 p-2.5 text-center text-emerald-200"
                 >
                   <div className="font-display text-xs font-black">
-                    ✅ ¡RESPUESTA CORRECTA!
+                    {tr('✅ ¡RESPUESTA CORRECTA!', '✅ CORRECT ANSWER!')}
                   </div>
                   <div className="mt-0.5 text-[11px] font-semibold">
-                    Aprobaste {activeQuiz.productName}. Ingresa el código físico de 3 cifras para activarlo (0 MC).
+                    {tr(
+                      `Aprobaste ${activeQuiz.productName}. Ingresa el código físico de 3 cifras para activarlo (0 MC).`,
+                      `You passed ${activeQuiz.productName}. Enter the 3-character physical code to activate it (0 MC).`
+                    )}
                   </div>
                 </div>
 
                 {activeQuiz.explanation && (
                   <div className="rounded-lg border border-slate-700 bg-slate-900/90 p-2 text-[10px] text-slate-300">
-                    <strong className="text-cyan-300">Dato clave:</strong> {activeQuiz.explanation}
+                    <strong className="text-cyan-300">{tr('Dato clave:', 'Key fact:')}</strong>{' '}
+                    {activeQuiz.explanation}
                   </div>
                 )}
 
                 <div>
                   <label className="block text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                    🔑 Código Físico de 3 Caracteres (MAYÚSCULAS + Números)
+                    {tr(
+                      '🔑 Código Físico de 3 Caracteres (MAYÚSCULAS + Números)',
+                      '🔑 3-Character Physical Code (UPPERCASE + Numbers)'
+                    )}
                   </label>
                   <input
                     data-testid="play-product-code-input"
@@ -3002,7 +3348,7 @@ export const PlayPage: React.FC = () => {
                       setProductCodeInput(next);
                       setProductCodeError(null);
                     }}
-                    placeholder="EJ. 6VD"
+                    placeholder={tr('EJ. 6VD', 'E.G. 6VD')}
                     className="mt-1 w-full rounded-xl border-2 border-amber-400/60 bg-slate-950 px-3 py-2.5 text-center font-mono-num text-2xl font-black tracking-[0.55em] text-white uppercase placeholder:tracking-[0.2em] placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
                     required
                   />
@@ -3023,7 +3369,7 @@ export const PlayPage: React.FC = () => {
                     onClick={() => setActiveQuiz(null)}
                     className="btn-secondary py-2 text-xs font-bold"
                   >
-                    Luego
+                    {tr('Luego', 'Later')}
                   </button>
                   <button
                     type="submit"
@@ -3035,7 +3381,9 @@ export const PlayPage: React.FC = () => {
                     }
                     className="btn-success py-2 text-xs font-black"
                   >
-                    {productCodeSubmitting ? 'Validando...' : '✓ Activar (0 MC)'}
+                    {productCodeSubmitting
+                      ? tr('Validando...', 'Validating...')
+                      : tr('✓ Activar (0 MC)', '✓ Activate (0 MC)')}
                   </button>
                 </div>
               </form>
@@ -3051,19 +3399,26 @@ export const PlayPage: React.FC = () => {
                 >
                   <div className="font-display text-sm font-black">
                     {activeQuiz.status === 'WON'
-                      ? '🎉 ¡CASILLA ADQUIRIDA Y ACTIVADA!'
-                      : '❌ RESPUESTA INCORRECTA'}
+                      ? tr('🎉 ¡CASILLA ADQUIRIDA Y ACTIVADA!', '🎉 TILE ACQUIRED & ACTIVATED!')
+                      : tr('❌ RESPUESTA INCORRECTA', '❌ INCORRECT ANSWER')}
                   </div>
                   <div className="mt-1 text-xs font-semibold">
                     {activeQuiz.status === 'WON'
-                      ? `Activaste ${activeQuiz.productName} con el código ${activeQuiz.codeUsed ?? ''} (0 MC, renta desde Ronda ${sessionView.currentRoundId + 1}).`
-                      : `No adquiriste ${activeQuiz.productName} durante esta ronda.`}
+                      ? tr(
+                          `Activaste ${activeQuiz.productName} con el código ${activeQuiz.codeUsed ?? ''} (0 MC, renta desde Ronda ${sessionView.currentRoundId + 1}).`,
+                          `You activated ${activeQuiz.productName} with code ${activeQuiz.codeUsed ?? ''} (0 MC, rent starts Round ${sessionView.currentRoundId + 1}).`
+                        )
+                      : tr(
+                          `No adquiriste ${activeQuiz.productName} durante esta ronda.`,
+                          `You did not acquire ${activeQuiz.productName} this round.`
+                        )}
                   </div>
                 </div>
 
                 {activeQuiz.explanation && (
                   <div className="rounded-lg border border-slate-700 bg-slate-900/90 p-2.5 text-[11px] text-slate-300">
-                    <strong className="text-cyan-300">Dato clave:</strong> {activeQuiz.explanation}
+                    <strong className="text-cyan-300">{tr('Dato clave:', 'Key fact:')}</strong>{' '}
+                    {activeQuiz.explanation}
                   </div>
                 )}
 
@@ -3073,7 +3428,7 @@ export const PlayPage: React.FC = () => {
                   onClick={() => setActiveQuiz(null)}
                   className="btn-primary w-full py-2.5 text-xs font-black"
                 >
-                  Continuar
+                  {tr('Continuar', 'Continue')}
                 </button>
               </div>
             )}
@@ -3103,7 +3458,10 @@ export const PlayPage: React.FC = () => {
                     </span>
                     <div className="min-w-0 leading-tight">
                       <div className="font-display text-[11px] font-black uppercase text-cyan-400">
-                        Comprar Servidor ({curSrv + 1}/{sessionView.rules.maxServersPerProduct})
+                        {tr(
+                          `Comprar Servidor (${curSrv + 1}/${sessionView.rules.maxServersPerProduct})`,
+                          `Buy Server (${curSrv + 1}/${sessionView.rules.maxServersPerProduct})`
+                        )}
                       </div>
                       <div className="text-xs font-extrabold text-white truncate">
                         P{getCompanyProductNumber(myCompanyId, srvProd.tileIndex, sessionView.tiles) ?? 1} • #{srvProd.tileIndex} {srvProd.name}
@@ -3125,18 +3483,27 @@ export const PlayPage: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-700/80 bg-slate-900/90 p-2.5 text-center font-mono-num">
                   <div>
-                    <div className="font-sans text-[9px] text-slate-400">Costo del Servidor</div>
-                    <div className="text-sm font-black text-amber-300">{formatMC(srvCost)}</div>
+                    <div className="font-sans text-[9px] text-slate-400">
+                      {tr('Costo del Servidor', 'Server Cost')}
+                    </div>
+                    <div className="text-sm font-black text-amber-300">{tMc(srvCost)}</div>
                   </div>
                   <div>
-                    <div className="font-sans text-[9px] text-slate-400">Bono de Renta (R+1)</div>
-                    <div className="text-sm font-black text-emerald-300">+50% base</div>
+                    <div className="font-sans text-[9px] text-slate-400">
+                      {tr('Bono de Renta (R+1)', 'Rent Bonus (R+1)')}
+                    </div>
+                    <div className="text-sm font-black text-emerald-300">
+                      {tr('+50% base', '+50% base')}
+                    </div>
                   </div>
                 </div>
 
                 <div>
                   <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                    Código Físico de 4 Caracteres (MAYÚSCULAS + Números)
+                    {tr(
+                      'Código Físico de 4 Caracteres (MAYÚSCULAS + Números)',
+                      '4-Character Physical Code (UPPERCASE + Numbers)'
+                    )}
                   </label>
                   <input
                     data-testid="play-server-code-input"
@@ -3151,12 +3518,15 @@ export const PlayPage: React.FC = () => {
                       setServerCodeInput(next);
                       setServerCodeError(null);
                     }}
-                    placeholder="EJ. 5RG6"
+                    placeholder={tr('EJ. 5RG6', 'E.G. 5RG6')}
                     className="mt-1.5 w-full rounded-xl border-2 border-cyan-500/50 bg-slate-950 px-3 py-3 text-center font-mono-num text-2xl font-black tracking-[0.45em] text-white uppercase placeholder:tracking-[0.2em] placeholder:text-slate-600 focus:border-cyan-300 focus:outline-none"
                     required
                   />
                   <p className="mt-1 text-center text-[10px] text-slate-400">
-                    Código de uso único entregado en físico por la dirección del evento.
+                    {tr(
+                      'Código de uso único entregado en físico por la dirección del evento.',
+                      'Single-use physical code provided by the event host.'
+                    )}
                   </p>
                 </div>
 
@@ -3179,7 +3549,7 @@ export const PlayPage: React.FC = () => {
                     }}
                     className="btn-secondary py-2.5 text-xs font-bold"
                   >
-                    Cancelar
+                    {tr('Cancelar', 'Cancel')}
                   </button>
                   <button
                     type="submit"
@@ -3193,8 +3563,8 @@ export const PlayPage: React.FC = () => {
                     className="btn-primary py-2.5 text-xs font-black"
                   >
                     {serverCodeSubmitting
-                      ? 'Validando...'
-                      : `✓ Pagar ${formatMC(srvCost, false)} MC`}
+                      ? tr('Validando...', 'Validating...')
+                      : tr(`✓ Pagar ${tMc(srvCost, false)} MC`, `✓ Pay ${tMc(srvCost, false)} MC`)}
                   </button>
                 </div>
               </form>
@@ -3220,12 +3590,18 @@ export const PlayPage: React.FC = () => {
                 </span>
                 <div className="min-w-0 leading-tight">
                   <div className="font-display text-[11px] font-black uppercase text-fuchsia-300">
-                    Hackear Servidor Rival
+                    {tr('Hackear Servidor Rival', 'Hack Rival Server')}
                   </div>
                   <div className="text-xs font-extrabold text-white truncate">
                     {hackTargetTile !== null
-                      ? 'Modo Robo • Transfiere el servidor a tu producto'
-                      : 'Modo Sabotaje • Desactiva el servidor rival'}
+                      ? tr(
+                          'Modo Robo • Transfiere el servidor a tu producto',
+                          'Steal Mode • Transfers the server to your product'
+                        )
+                      : tr(
+                          'Modo Sabotaje • Desactiva el servidor rival',
+                          'Sabotage Mode • Disables the rival server'
+                        )}
                   </div>
                 </div>
               </div>
@@ -3244,20 +3620,29 @@ export const PlayPage: React.FC = () => {
 
             <div className="grid grid-cols-2 gap-2 rounded-xl border border-fuchsia-500/30 bg-slate-900/90 p-2.5 text-center font-mono-num">
               <div>
-                <div className="font-sans text-[9px] text-slate-400">Costo del Hackeo</div>
+                <div className="font-sans text-[9px] text-slate-400">
+                  {tr('Costo del Hackeo', 'Hack Cost')}
+                </div>
                 <div className="text-sm font-black text-emerald-300">0 MC</div>
               </div>
               <div>
-                <div className="font-sans text-[9px] text-slate-400">Efecto (R{sessionView.currentRoundId + 1})</div>
+                <div className="font-sans text-[9px] text-slate-400">
+                  {tr(
+                    `Efecto (R${sessionView.currentRoundId + 1})`,
+                    `Effect (R${sessionView.currentRoundId + 1})`
+                  )}
+                </div>
                 <div className="text-sm font-black text-fuchsia-300">
-                  {hackTargetTile !== null ? '+1 Srv Propio / −1 Rival' : '−1 Srv Rival'}
+                  {hackTargetTile !== null
+                    ? tr('+1 Srv Propio / −1 Rival', '+1 Own Srv / −1 Rival')
+                    : tr('−1 Srv Rival', '−1 Rival Srv')}
                 </div>
               </div>
             </div>
 
             <div>
               <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                1. Destino del Servidor Hackeado
+                {tr('1. Destino del Servidor Hackeado', '1. Hacked Server Destination')}
               </label>
               <select
                 data-testid="play-hack-target-select"
@@ -3274,24 +3659,33 @@ export const PlayPage: React.FC = () => {
                   const totalSrv = p.servers + p.pendingServersNextRound;
                   return (
                     <option key={p.tileIndex} value={String(p.tileIndex)}>
-                      Robar → P{getCompanyProductNumber(myCompanyId, p.tileIndex, sessionView.tiles) ?? 1} #{p.tileIndex} {p.name} (🖥 {totalSrv}/{sessionView.rules.maxServersPerProduct})
+                      {tr('Robar', 'Steal')} → P{getCompanyProductNumber(myCompanyId, p.tileIndex, sessionView.tiles) ?? 1} #{p.tileIndex} {p.name} (🖥 {totalSrv}/{sessionView.rules.maxServersPerProduct})
                     </option>
                   );
                 })}
                 <option value="SABOTAGE">
-                  💥 Solo Sabotear (Desactivar servidor rival sin instalar)
+                  {tr(
+                    '💥 Solo Sabotear (Desactivar servidor rival sin instalar)',
+                    '💥 Sabotage Only (Disable rival server without installing)'
+                  )}
                 </option>
               </select>
               {ownProductsWithServerSpace.length === 0 && (
                 <p className="mt-1 text-[10px] text-amber-300">
-                  No tienes productos propios activos con espacio libre (&lt;{sessionView.rules.maxServersPerProduct} srv): se ejecutará en modo Sabotaje.
+                  {tr(
+                    `No tienes productos propios activos con espacio libre (<${sessionView.rules.maxServersPerProduct} srv): se ejecutará en modo Sabotaje.`,
+                    `You have no active own products with free capacity (<${sessionView.rules.maxServersPerProduct} srv): will execute in Sabotage mode.`
+                  )}
                 </p>
               )}
             </div>
 
             <div>
               <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                2. Código de 4 Caracteres Activado por Otra Empresa
+                {tr(
+                  '2. Código de 4 Caracteres Activado por Otra Empresa',
+                  '2. 4-Character Code Activated by Another Company'
+                )}
               </label>
               <input
                 data-testid="play-hack-code-input"
@@ -3309,12 +3703,15 @@ export const PlayPage: React.FC = () => {
                   setHackCodeInput(next);
                   setHackError(null);
                 }}
-                placeholder="EJ. 5RG6"
+                placeholder={tr('EJ. 5RG6', 'E.G. 5RG6')}
                 className="mt-1.5 w-full rounded-xl border-2 border-fuchsia-500/60 bg-slate-950 px-3 py-3 text-center font-mono-num text-2xl font-black tracking-[0.45em] text-white uppercase placeholder:tracking-[0.2em] placeholder:text-slate-600 focus:border-fuchsia-300 focus:outline-none"
                 required
               />
               <p className="mt-1 text-center text-[10px] text-slate-400">
-                Solo funciona con códigos físicos que otra empresa ya haya activado en un servidor. Cada código puede hackearse 1 sola vez.
+                {tr(
+                  'Solo funciona con códigos físicos que otra empresa ya haya activado en un servidor. Cada código puede hackearse 1 sola vez.',
+                  'Only works with physical codes already activated on a rival server. Each code can only be hacked once.'
+                )}
               </p>
             </div>
 
@@ -3337,7 +3734,7 @@ export const PlayPage: React.FC = () => {
                 }}
                 className="btn-secondary py-2.5 text-xs font-bold"
               >
-                Cancelar
+                {tr('Cancelar', 'Cancel')}
               </button>
               <button
                 type="submit"
@@ -3346,10 +3743,10 @@ export const PlayPage: React.FC = () => {
                 className="rounded-xl bg-gradient-to-r from-fuchsia-600 to-purple-600 py-2.5 text-xs font-black text-white shadow-lg hover:from-fuchsia-500 hover:to-purple-500 disabled:opacity-45"
               >
                 {hackSubmitting
-                  ? 'Hackeando...'
+                  ? tr('Hackeando...', 'Hacking...')
                   : hackTargetTile !== null
-                    ? '👾 Robar Servidor'
-                    : '💥 Sabotear Servidor'}
+                    ? tr('👾 Robar Servidor', '👾 Steal Server')
+                    : tr('💥 Sabotear Servidor', '💥 Sabotage Server')}
               </button>
             </div>
           </form>
@@ -3374,10 +3771,10 @@ export const PlayPage: React.FC = () => {
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0 leading-tight">
                     <div className="font-display text-[11px] font-black uppercase text-cyan-400">
-                      ⇄ Reasignar Servidor (0 MC)
+                      {tr('⇄ Reasignar Servidor (0 MC)', '⇄ Reassign Server (0 MC)')}
                     </div>
                     <div className="text-xs font-extrabold text-white truncate">
-                      Origen: #{srcProd.tileIndex} {srcProd.name} (🖥{' '}
+                      {tr('Origen:', 'Source:')} #{srcProd.tileIndex} {srcProd.name} (🖥{' '}
                       {srcProd.servers + srcProd.pendingServersNextRound}/
                       {sessionView.rules.maxServersPerProduct})
                     </div>
@@ -3392,7 +3789,10 @@ export const PlayPage: React.FC = () => {
                 </div>
 
                 <p className="text-[11px] text-slate-300">
-                  Elige a cuál de tus otros productos activos deseas mover este servidor (efectivo desde Ronda {sessionView.currentRoundId + 1}):
+                  {tr(
+                    `Elige a cuál de tus otros productos activos deseas mover este servidor (efectivo desde Ronda ${sessionView.currentRoundId + 1}):`,
+                    `Choose which of your other active products to move this server to (effective from Round ${sessionView.currentRoundId + 1}):`
+                  )}
                 </p>
 
                 {destinations.length > 0 ? (
@@ -3413,14 +3813,14 @@ export const PlayPage: React.FC = () => {
                               #{dest.tileIndex} {dest.name}
                             </div>
                             <div className="font-mono-num text-[10px] text-slate-400">
-                              Servidores: {dTotal}/{sessionView.rules.maxServersPerProduct} →{' '}
+                              {tr('Servidores:', 'Servers:')} {dTotal}/{sessionView.rules.maxServersPerProduct} →{' '}
                               <strong className="text-emerald-300">
                                 {dTotal + 1}/{sessionView.rules.maxServersPerProduct}
                               </strong>
                             </div>
                           </div>
                           <span className="rounded-lg bg-cyan-500/20 px-2 py-1 text-[10px] font-black text-cyan-300 shrink-0">
-                            Mover aquí →
+                            {tr('Mover aquí →', 'Move here →')}
                           </span>
                         </button>
                       );
@@ -3428,7 +3828,10 @@ export const PlayPage: React.FC = () => {
                   </div>
                 ) : (
                   <div className="rounded-lg border border-slate-700 bg-slate-900 p-3 text-center text-xs text-slate-400">
-                    Todos tus demás productos activos ya alcanzaron el límite de servidores.
+                    {tr(
+                      'Todos tus demás productos activos ya alcanzaron el límite de servidores.',
+                      'All your other active products have already reached the server limit.'
+                    )}
                   </div>
                 )}
 
@@ -3437,7 +3840,7 @@ export const PlayPage: React.FC = () => {
                   onClick={() => setReassignFromTile(null)}
                   className="btn-secondary w-full py-2 text-xs font-bold"
                 >
-                  Cancelar
+                  {tr('Cancelar', 'Cancel')}
                 </button>
               </div>
             </div>
@@ -3458,29 +3861,34 @@ export const PlayPage: React.FC = () => {
               </span>
               <div className="min-w-0 leading-tight">
                 <div className="font-display text-xs font-black uppercase text-rose-400">
-                  Alerta de Banca
+                  {tr('Alerta de Banca', 'Bank Alert')}
                 </div>
                 <div className="text-sm font-black text-white">
-                  Préstamo Rechazado
+                  {tr('Préstamo Rechazado', 'Loan Rejected')}
                 </div>
               </div>
             </div>
 
             <div className="rounded-xl border border-rose-500/40 bg-rose-950/45 p-3 space-y-1.5 text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-rose-200">Monto solicitado:</span>
+                <span className="text-rose-200">{tr('Monto solicitado:', 'Requested amount:')}</span>
                 <strong className="font-mono-num text-sm text-white">
-                  {formatMC(unseenRejectedLoan.principalCents)}
+                  {tMc(unseenRejectedLoan.principalCents)}
                 </strong>
               </div>
               <div className="flex items-center justify-between text-[11px] text-rose-300">
-                <span>Ronda de solicitud:</span>
-                <span className="font-mono-num font-bold">Ronda {unseenRejectedLoan.roundRequested}</span>
+                <span>{tr('Ronda de solicitud:', 'Request round:')}</span>
+                <span className="font-mono-num font-bold">
+                  {tr(`Ronda ${unseenRejectedLoan.roundRequested}`, `Round ${unseenRejectedLoan.roundRequested}`)}
+                </span>
               </div>
               <div className="border-t border-rose-500/30 pt-2 text-[11px] text-rose-100">
-                <strong className="text-rose-300">Motivo de la Banca:</strong>{' '}
+                <strong className="text-rose-300">{tr('Motivo de la Banca:', 'Bank Reason:')}</strong>{' '}
                 {unseenRejectedLoan.reason ||
-                  'La Banca rechazó tu solicitud de crédito en esta ronda.'}
+                  tr(
+                    'La Banca rechazó tu solicitud de crédito en esta ronda.',
+                    'The Bank rejected your credit request this round.'
+                  )}
               </div>
             </div>
 
@@ -3493,7 +3901,7 @@ export const PlayPage: React.FC = () => {
                 }}
                 className="btn-secondary py-2.5 text-xs font-bold"
               >
-                🏦 Ir a Banca
+                {tr('🏦 Ir a Banca', '🏦 Go to Bank')}
               </button>
               <button
                 type="button"
@@ -3503,7 +3911,7 @@ export const PlayPage: React.FC = () => {
                 }
                 className="btn-danger py-2.5 text-xs font-black"
               >
-                Entendido
+                {tr('Entendido', 'Got it')}
               </button>
             </div>
           </div>
@@ -3519,7 +3927,7 @@ export const PlayPage: React.FC = () => {
             theme === 'GOVERNMENT'
               ? {
                   icon: '🏛️',
-                  name: 'Casilla Gobierno',
+                  name: tr('Casilla Gobierno', 'Government Tile'),
                   borderCls: 'border-rose-400/65 shadow-rose-950/40',
                   iconCls: 'border-rose-400/50 bg-rose-500/20',
                   titleCls: 'text-rose-300',
@@ -3528,7 +3936,7 @@ export const PlayPage: React.FC = () => {
               : theme === 'MARKET'
                 ? {
                     icon: '📈',
-                    name: 'Casilla Market',
+                    name: tr('Casilla Market', 'Market Tile'),
                     borderCls: 'border-purple-400/65 shadow-purple-950/40',
                     iconCls: 'border-purple-400/50 bg-purple-500/20',
                     titleCls: 'text-purple-300',
@@ -3536,7 +3944,7 @@ export const PlayPage: React.FC = () => {
                   }
                 : {
                     icon: '🏦',
-                    name: 'Casilla Bank',
+                    name: tr('Casilla Bank', 'Bank Tile'),
                     borderCls: 'border-amber-400/60 shadow-amber-950/40',
                     iconCls: 'border-amber-400/50 bg-amber-500/20',
                     titleCls: 'text-amber-300',
@@ -3567,7 +3975,7 @@ export const PlayPage: React.FC = () => {
                     <div className="min-w-0 leading-tight">
                       <div className={`font-display text-[11px] font-black uppercase ${cornerMeta.titleCls}`}>
                         {cornerMeta.name} • #{activeBankDilemma.tileIndex} •{' '}
-                        {isGainCard ? 'OPORTUNIDAD' : 'OBLIGACIÓN'}
+                        {isGainCard ? tr('OPORTUNIDAD', 'OPPORTUNITY') : tr('OBLIGACIÓN', 'OBLIGATION')}
                       </div>
                       <div className="text-xs font-extrabold text-white truncate">
                         {activeBankDilemma.invoiceTitle}
@@ -3578,7 +3986,7 @@ export const PlayPage: React.FC = () => {
                     className={`rounded-lg border px-2 py-1 font-mono-num text-[11px] font-black shrink-0 ${cornerMeta.pillCls}`}
                   >
                     {isGainCard ? '+' : '-'}
-                    {formatMC(activeBankDilemma.reasonableAmountCents)}
+                    {tMc(activeBankDilemma.reasonableAmountCents)}
                   </span>
                 </div>
 
@@ -3597,12 +4005,12 @@ export const PlayPage: React.FC = () => {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 font-display text-[9px] font-black uppercase text-emerald-300">
-                          ✓ Opción Ética (Segura)
+                          {tr('✓ Opción Ética (Segura)', '✓ Ethical Option (Safe)')}
                         </span>
                         <span className="font-mono-num text-xs font-black text-emerald-300">
                           {isGainCard
-                            ? `+${formatMC(activeBankDilemma.reasonableAmountCents)}`
-                            : `-${formatMC(activeBankDilemma.reasonableAmountCents)}`}
+                            ? `+${tMc(activeBankDilemma.reasonableAmountCents)}`
+                            : `-${tMc(activeBankDilemma.reasonableAmountCents)}`}
                         </span>
                       </div>
                       <div className="mt-1.5 text-xs font-extrabold text-white">
@@ -3610,8 +4018,14 @@ export const PlayPage: React.FC = () => {
                       </div>
                       <div className="mt-0.5 text-[10px] text-slate-300">
                         {isGainCard
-                          ? 'Ganancia transparente y asegurada sin riesgo de recortes ni sanciones.'
-                          : 'Cumplimiento justo acorde a la economía actual, sin riesgo de recargos.'}
+                          ? tr(
+                              'Ganancia transparente y asegurada sin riesgo de recortes ni sanciones.',
+                              'Transparent, guaranteed gain with zero risk of cuts or penalties.'
+                            )
+                          : tr(
+                              'Cumplimiento justo acorde a la economía actual, sin riesgo de recargos.',
+                              'Fair compliance aligned with the current economy, with no risk of surcharges.'
+                            )}
                       </div>
                     </button>
 
@@ -3624,12 +4038,15 @@ export const PlayPage: React.FC = () => {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="rounded bg-rose-500/25 px-1.5 py-0.5 font-display text-[9px] font-black uppercase text-rose-300">
-                          🕶 Opción No Ética (Riesgo)
+                          {tr('🕶 Opción No Ética (Riesgo)', '🕶 Unethical Option (Risky)')}
                         </span>
                         <span className="font-mono-num text-xs font-black text-amber-300">
                           {isGainCard && activeBankDilemma.unethicalGainCents
-                            ? `+${formatMC(activeBankDilemma.unethicalGainCents)} (Riesgo)`
-                            : '0 MC (Riesgo)'}
+                            ? tr(
+                                `+${tMc(activeBankDilemma.unethicalGainCents)} (Riesgo)`,
+                                `+${tMc(activeBankDilemma.unethicalGainCents)} (Risk)`
+                              )
+                            : tr('0 MC (Riesgo)', '0 MC (Risk)')}
                         </span>
                       </div>
                       <div className="mt-1.5 text-xs font-extrabold text-white">
@@ -3637,8 +4054,14 @@ export const PlayPage: React.FC = () => {
                       </div>
                       <div className="mt-0.5 text-[10px] text-slate-300">
                         {isGainCard
-                          ? 'Puedes ganar más si pasa desapercibida, pero si sale mal tu ganancia se reducirá drásticamente.'
-                          : 'No pagas nada (0 MC) si pasa desapercibida, pero si sale mal aumentará el monto a pagar.'}
+                          ? tr(
+                              'Puedes ganar más si pasa desapercibida, pero si sale mal tu ganancia se reducirá drásticamente.',
+                              'You can earn more if undetected, but if it backfires your gain drops drastically.'
+                            )
+                          : tr(
+                              'No pagas nada (0 MC) si pasa desapercibida, pero si sale mal aumentará el monto a pagar.',
+                              'Pay nothing (0 MC) if undetected, but if it backfires the amount owed increases.'
+                            )}
                       </div>
                     </button>
 
@@ -3649,7 +4072,10 @@ export const PlayPage: React.FC = () => {
                         onClick={() => setDismissedSpectatorDilemmaId(activeBankDilemma.id)}
                         className="btn-secondary w-full py-2 text-xs font-bold"
                       >
-                        👁 Cerrar vista previa (decide el operador)
+                        {tr(
+                          '👁 Cerrar vista previa (decide el operador)',
+                          '👁 Close preview (operator decides)'
+                        )}
                       </button>
                     )}
                   </div>
@@ -3669,25 +4095,33 @@ export const PlayPage: React.FC = () => {
                       <div className="font-display text-sm font-black">
                         {isGainCard
                           ? activeBankDilemma.status === 'PAID_ETHICAL'
-                            ? '✅ GANANCIA ÉTICA ACREDITADA'
+                            ? tr('✅ GANANCIA ÉTICA ACREDITADA', '✅ ETHICAL GAIN CREDITED')
                             : activeBankDilemma.status === 'EVADED_CAUGHT'
-                              ? '🚨 ¡SALIÓ MAL! GANANCIA REDUCIDA'
-                              : '🕶 GANANCIA MAYOR OBTENIDA'
+                              ? tr('🚨 ¡SALIÓ MAL! GANANCIA REDUCIDA', '🚨 BACKFIRED! REDUCED GAIN')
+                              : tr('🕶 GANANCIA MAYOR OBTENIDA', '🕶 HIGHER GAIN EARNED')
                           : activeBankDilemma.status === 'PAID_ETHICAL'
-                            ? '✅ PAGO ÉTICO REGISTRADO'
+                            ? tr('✅ PAGO ÉTICO REGISTRADO', '✅ ETHICAL PAYMENT RECORDED')
                             : activeBankDilemma.status === 'EVADED_CAUGHT'
-                              ? '🚨 ¡SALIÓ MAL! AUMENTO EN EL PAGO'
-                              : '🕶 PAGO EVADIDO SIN CONSECUENCIAS'}
+                              ? tr('🚨 ¡SALIÓ MAL! AUMENTO EN EL PAGO', '🚨 BACKFIRED! INCREASED PAYMENT')
+                              : tr('🕶 PAGO EVADIDO SIN CONSECUENCIAS', '🕶 PAYMENT EVADED UNDETECTED')}
                       </div>
                       <div className="mt-1 text-xs font-semibold">
-                        {activeBankDilemma.outcomeMessage}
+                        {isEn && activeBankDilemma.outcomeMessageEn
+                          ? activeBankDilemma.outcomeMessageEn
+                          : activeBankDilemma.outcomeMessage}
                       </div>
                       <div className="mt-1.5 font-mono-num text-xs font-black">
                         {resolvedDelta > 0
-                          ? `Ingreso acreditado: +${formatMC(resolvedDelta)}`
+                          ? tr(
+                              `Ingreso acreditado: +${tMc(resolvedDelta)}`,
+                              `Income credited: +${tMc(resolvedDelta)}`
+                            )
                           : resolvedDelta < 0
-                            ? `Desembolso registrado: -${formatMC(Math.abs(resolvedDelta))}`
-                            : 'Movimiento registrado: 0 MC'}
+                            ? tr(
+                                `Desembolso registrado: -${tMc(Math.abs(resolvedDelta))}`,
+                                `Payment recorded: -${tMc(Math.abs(resolvedDelta))}`
+                              )
+                            : tr('Movimiento registrado: 0 MC', 'Transaction recorded: 0 MC')}
                       </div>
                     </div>
 
@@ -3697,7 +4131,7 @@ export const PlayPage: React.FC = () => {
                       onClick={() => setResolvedBankDilemma(null)}
                       className="btn-primary w-full py-2.5 text-xs font-black"
                     >
-                      Continuar
+                      {tr('Continuar', 'Continue')}
                     </button>
                   </div>
                 )}
@@ -3719,38 +4153,47 @@ export const PlayPage: React.FC = () => {
               </span>
               <div className="min-w-0 leading-tight">
                 <div className="font-display text-[11px] font-black uppercase text-rose-300">
-                  ¡DETECTADO POR LA POLICÍA!
+                  {tr('¡DETECTADO POR LA POLICÍA!', 'DETECTED BY POLICE!')}
                 </div>
                 <div className="text-sm font-black text-white truncate">
-                  Multa Obligatoria Aplicada
+                  {tr('Multa Obligatoria Aplicada', 'Mandatory Fine Applied')}
                 </div>
               </div>
             </div>
 
             <div className="rounded-xl border border-rose-500/50 bg-rose-950/45 p-3 text-center">
               <div className="text-[10px] font-bold uppercase text-rose-200">
-                Monto de la Multa Obligatoria
+                {tr('Monto de la Multa Obligatoria', 'Mandatory Fine Amount')}
               </div>
               <div className="mt-0.5 font-mono-num text-2xl font-black text-rose-300">
-                -{formatMC(unseenPoliceFine.finedAmountCents ?? 0)}
+                -{tMc(unseenPoliceFine.finedAmountCents ?? 0)}
               </div>
               <div className="mt-1 font-mono-num text-[10px] text-slate-200">
-                Descontado en efectivo: {formatMC(unseenPoliceFine.paidCashCents)}
+                {tr('Descontado en efectivo:', 'Deducted from cash:')}{' '}
+                {tMc(unseenPoliceFine.paidCashCents)}
                 {unseenPoliceFine.unpaidReceivableCents > 0 && (
                   <span className="text-amber-300 font-bold">
                     {' '}
-                    • Saldo en Mora: {formatMC(unseenPoliceFine.unpaidReceivableCents)}
+                    • {tr('Saldo en Mora:', 'Overdue Balance:')}{' '}
+                    {tMc(unseenPoliceFine.unpaidReceivableCents)}
                   </span>
                 )}
               </div>
             </div>
 
             <div className="rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-xs space-y-1">
-              <div className="font-extrabold text-blue-300">{unseenPoliceFine.title}</div>
-              <div className="text-slate-200 leading-relaxed">{unseenPoliceFine.detail}</div>
+              <div className="font-extrabold text-blue-300">
+                {isEn && unseenPoliceFine.titleEn ? unseenPoliceFine.titleEn : unseenPoliceFine.title}
+              </div>
+              <div className="text-slate-200 leading-relaxed">
+                {isEn && unseenPoliceFine.detailEn
+                  ? unseenPoliceFine.detailEn
+                  : unseenPoliceFine.detail}
+              </div>
               {unseenPoliceFine.fineReason && (
                 <div className="mt-1 border-t border-slate-800 pt-1 text-[11px] text-amber-200">
-                  <strong>Motivo Policial:</strong> {unseenPoliceFine.fineReason}
+                  <strong>{tr('Motivo Policial:', 'Police Reason:')}</strong>{' '}
+                  {unseenPoliceFine.fineReason}
                 </div>
               )}
             </div>
@@ -3763,7 +4206,7 @@ export const PlayPage: React.FC = () => {
               }
               className="btn-primary w-full py-2.5 text-xs font-black"
             >
-              Entendido (Multa Registrada)
+              {tr('Entendido (Multa Registrada)', 'Understood (Fine Recorded)')}
             </button>
           </div>
         </div>
@@ -3775,7 +4218,10 @@ export const PlayPage: React.FC = () => {
           <div className="glass-panel max-w-md rounded-2xl p-5 text-xs space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-sm font-black text-cyan-400">
-                GUÍA RÁPIDA — MERITUM MARKET CONQUERORS
+                {tr(
+                  'GUÍA RÁPIDA — MERITUM MARKET CONQUERORS',
+                  'QUICK GUIDE — MERITUM MARKET CONQUERORS'
+                )}
               </h3>
               <button
                 type="button"
@@ -3786,58 +4232,111 @@ export const PlayPage: React.FC = () => {
               </button>
             </div>
             <ul className="list-disc pl-4 space-y-1.5 text-slate-300">
-              <li>
-                <strong>Adquisición de Casilla Propia (0 MC + Código 3 cifras):</strong> Al caer en
-                uno de los{' '}
-                {Math.max(1, Math.floor((sessionView.tiles.length - 4) / COMPANY_IDS.length))}{' '}
-                productos de tu propia corporación en fase <code>INVEST</code>, respondes su
-                pregunta de opción múltiple e ingresas un{' '}
-                <strong>código físico de 3 caracteres</strong> (letras mayúsculas y números) para
-                activarlo sin costo. Además, tras{' '}
-                <strong>{PRODUCT_PITY_ROLL_THRESHOLD} tiradas seguidas</strong> sin caer en ningún
-                producto propio disponible, se habilita elegir 1 de los disponibles hasta completar
-                los 4.
-              </li>
-              <li>
-                <strong>Bloques del 25%:</strong> Cada producto activo emite 4 bloques indivisibles
-                del 25%. Puedes negociar bloques de otras empresas; la renta se reparte según el
-                snapshot de inicio de ronda.
-              </li>
-              <li>
-                <strong>Servidores (1 cupo por producto activo • Reasignables):</strong> Cada
-                producto propio activo habilita comprar 1 servidor ({formatMC(sessionView.rules.serverPriceCents)}{' '}
-                + <strong>código físico de 4 caracteres</strong>), pero puedes asignarlos o
-                moverlos libremente entre tus productos activos (hasta{' '}
-                {sessionView.rules.maxServersPerProduct} en un mismo producto, <code>+50%</code> de
-                renta base cada uno).
-              </li>
-              <li>
-                <strong>Efecto en Siguiente Ronda:</strong> Toda compra de producto, servidor o
-                bloque del 25% realizada en <code>INVEST</code> entra en vigor en el snapshot de la{' '}
-                <strong>siguiente ronda</strong>.
-              </li>
-              <li>
-                <strong>Esquina Bank (#26):</strong> Al caer en <code>Bank</code>, recibes una
-                factura corporativa ajustada a la economía actual y eliges entre pagarla
-                éticamente o intentar ocultarla asumiendo riesgo de auditoría bancaria.
-              </li>
-              <li>
-                <strong>Control por Equipo:</strong> La <strong>primera persona</strong> que ingresa
-                a cada empresa es el Operador con control total; los demás integrantes que se unan
-                al mismo equipo entran como <strong>Espectadores (solo lectura)</strong> y pueden
-                ver todos los apartados y la mesa en vivo sin interactuar.
-              </li>
-              <li>
-                <strong>Victoria:</strong> Gana la corporación con mayor Patrimonio Neto al cierre
-                de la última ronda.
-              </li>
+              {isEn ? (
+                <>
+                  <li>
+                    <strong>Own Tile Acquisition (0 MC + 3-Char Code):</strong> When landing on one
+                    of your corporation&apos;s{' '}
+                    {Math.max(1, Math.floor((sessionView.tiles.length - 4) / COMPANY_IDS.length))}{' '}
+                    products during <code>INVEST</code>, answer its multiple-choice question and
+                    enter a <strong>3-character physical code</strong> (uppercase letters &amp;
+                    numbers) to activate it at no cost. After{' '}
+                    <strong>{PRODUCT_PITY_ROLL_THRESHOLD} consecutive rolls</strong> without landing
+                    on any available own product, you unlock picking 1 available product until all 4
+                    are active.
+                  </li>
+                  <li>
+                    <strong>25% Share Blocks:</strong> Each active product issues 4 indivisible 25%
+                    blocks. You can trade rival blocks; rent is distributed according to the
+                    start-of-round snapshot.
+                  </li>
+                  <li>
+                    <strong>Servers (1 quota per active product • Reassignable):</strong> Each
+                    active own product unlocks buying 1 server (
+                    {tMc(sessionView.rules.serverPriceCents)} +{' '}
+                    <strong>4-character physical code</strong>), freely assignable or movable across
+                    your active products (up to {sessionView.rules.maxServersPerProduct} on the same
+                    product, <code>+50%</code> base rent each).
+                  </li>
+                  <li>
+                    <strong>Next-Round Effective Timing:</strong> Every product activation, server
+                    purchase, or 25% block trade executed during <code>INVEST</code> takes effect in
+                    the <strong>next round&apos;s</strong> snapshot.
+                  </li>
+                  <li>
+                    <strong>Corner Tiles (Bank / Government / Market):</strong> Landing on a corner
+                    presents a corporate dilemma scaled to the current economy — choose between the
+                    ethical option or taking a risky shortcut subject to audit or Police detection.
+                  </li>
+                  <li>
+                    <strong>Team Control:</strong> The <strong>first person</strong> joining each
+                    company becomes the controlling Operator; any additional teammates join as{' '}
+                    <strong>Spectators (read-only)</strong> and can follow every tab and the live
+                    board without interacting.
+                  </li>
+                  <li>
+                    <strong>Victory:</strong> The corporation with the highest Net Worth at the
+                    close of the final round wins.
+                  </li>
+                </>
+              ) : (
+                <>
+                  <li>
+                    <strong>Adquisición de Casilla Propia (0 MC + Código 3 cifras):</strong> Al caer
+                    en uno de los{' '}
+                    {Math.max(1, Math.floor((sessionView.tiles.length - 4) / COMPANY_IDS.length))}{' '}
+                    productos de tu propia corporación en fase <code>INVEST</code>, respondes su
+                    pregunta de opción múltiple e ingresas un{' '}
+                    <strong>código físico de 3 caracteres</strong> (letras mayúsculas y números)
+                    para activarlo sin costo. Además, tras{' '}
+                    <strong>{PRODUCT_PITY_ROLL_THRESHOLD} tiradas seguidas</strong> sin caer en
+                    ningún producto propio disponible, se habilita elegir 1 de los disponibles hasta
+                    completar los 4.
+                  </li>
+                  <li>
+                    <strong>Bloques del 25%:</strong> Cada producto activo emite 4 bloques
+                    indivisibles del 25%. Puedes negociar bloques de otras empresas; la renta se
+                    reparte según el snapshot de inicio de ronda.
+                  </li>
+                  <li>
+                    <strong>Servidores (1 cupo por producto activo • Reasignables):</strong> Cada
+                    producto propio activo habilita comprar 1 servidor (
+                    {tMc(sessionView.rules.serverPriceCents)} +{' '}
+                    <strong>código físico de 4 caracteres</strong>), pero puedes asignarlos o
+                    moverlos libremente entre tus productos activos (hasta{' '}
+                    {sessionView.rules.maxServersPerProduct} en un mismo producto, <code>+50%</code>{' '}
+                    de renta base cada uno).
+                  </li>
+                  <li>
+                    <strong>Efecto en Siguiente Ronda:</strong> Toda compra de producto, servidor o
+                    bloque del 25% realizada en <code>INVEST</code> entra en vigor en el snapshot de
+                    la <strong>siguiente ronda</strong>.
+                  </li>
+                  <li>
+                    <strong>Esquina Bank (#26):</strong> Al caer en <code>Bank</code>, recibes una
+                    factura corporativa ajustada a la economía actual y eliges entre pagarla
+                    éticamente o intentar ocultarla asumiendo riesgo de auditoría bancaria.
+                  </li>
+                  <li>
+                    <strong>Control por Equipo:</strong> La <strong>primera persona</strong> que
+                    ingresa a cada empresa es el Operador con control total; los demás integrantes
+                    que se unan al mismo equipo entran como{' '}
+                    <strong>Espectadores (solo lectura)</strong> y pueden ver todos los apartados y
+                    la mesa en vivo sin interactuar.
+                  </li>
+                  <li>
+                    <strong>Victoria:</strong> Gana la corporación con mayor Patrimonio Neto al
+                    cierre de la última ronda.
+                  </li>
+                </>
+              )}
             </ul>
             <button
               type="button"
               onClick={() => setShowRulesModal(false)}
               className="btn-primary w-full py-2"
             >
-              Entendido
+              {tr('Entendido', 'Got it')}
             </button>
           </div>
         </div>

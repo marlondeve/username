@@ -4,6 +4,7 @@ import { Html, OrthographicCamera, QuadraticBezierLine, RoundedBox } from '@reac
 import * as THREE from 'three';
 import {
   ActorId,
+  AppLanguage,
   BOARD_SIZE,
   BoardTile,
   COMPANIES,
@@ -15,6 +16,7 @@ import {
   formatMC,
   getBoardLayoutMetrics,
 } from '@meritum/protocol';
+import { useI18n } from '../i18n.js';
 import { Board2D } from './Board2D.js';
 import {
   deriveProductTileVisualState,
@@ -556,7 +558,8 @@ const BoardTile3D: React.FC<{
   tile: BoardTile;
   view: PublicSessionView;
   logoVersion: number;
-}> = ({ tile, view, logoVersion }) => {
+  lang: AppLanguage;
+}> = ({ tile, view, logoVersion, lang }) => {
   const tileCount = view.tiles.length;
   const metrics = getBoard3DMetrics(tileCount);
   const geomSet = getBoardGeometrySet(tileCount);
@@ -611,29 +614,29 @@ const BoardTile3D: React.FC<{
     };
   }, [texture]);
 
-  // Redraw texture only when this tile's authoritative state or logos actually change
+  // Redraw texture only when this tile's authoritative state, language, or logos actually change
   const stateKey = useMemo(() => {
     if (isCorner) {
-      return `corner:${tile.index}:${tile.type}:${view.rules.lapBonusCents}:${view.rules.fiscalAuditPenaltyCents}:${view.rules.capitalMarketDiscountCents}:${view.rules.enableInnovationDeck}`;
+      return `corner:${lang}:${tile.index}:${tile.type}:${view.rules.lapBonusCents}:${view.rules.fiscalAuditPenaltyCents}:${view.rules.capitalMarketDiscountCents}:${view.rules.enableInnovationDeck}`;
     }
-    if (!productVisualState) return `empty:${tile.index}`;
+    if (!productVisualState) return `empty:${lang}:${tile.index}`;
     const blkSig = productVisualState.blocks
       .map((b) => `${b.ownerCompanyId}${b.pendingNextRound ? '*' : ''}`)
       .join(',');
-    return `prod:${productVisualState.name}:${productVisualState.priceCents}:${productVisualState.effectiveRentCents}:${productVisualState.nextRoundRentCents}:${productVisualState.isActiveNow}:${productVisualState.isPendingActivation}:${productVisualState.serversActive}:${productVisualState.serversPending}:${blkSig}:lv${logoVersion}`;
-  }, [isCorner, tile.type, tile.index, view.rules, productVisualState, logoVersion]);
+    return `prod:${lang}:${productVisualState.name}:${productVisualState.priceCents}:${productVisualState.effectiveRentCents}:${productVisualState.nextRoundRentCents}:${productVisualState.isActiveNow}:${productVisualState.isPendingActivation}:${productVisualState.serversActive}:${productVisualState.serversPending}:${blkSig}:lv${logoVersion}`;
+  }, [isCorner, lang, tile.type, tile.index, view.rules, productVisualState, logoVersion]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     if (isCorner && tile.type !== 'PRODUCT') {
-      renderCornerTileCanvas(canvas, tile.type, view.rules, tile.index);
+      renderCornerTileCanvas(canvas, tile.type, view.rules, tile.index, lang);
     } else if (productVisualState) {
       const logo = getLoadedLogo(productVisualState.companyId);
-      renderProductTileCanvas(canvas, productVisualState, logo);
+      renderProductTileCanvas(canvas, productVisualState, logo, lang);
     }
     texture.needsUpdate = true;
-  }, [stateKey, isCorner, tile.index, tile.type, view.rules, productVisualState, texture]);
+  }, [stateKey, isCorner, tile.index, tile.type, view.rules, productVisualState, texture, lang]);
 
   const totalServerRacks =
     productVisualState && (isActiveNow || isPendingActivation)
@@ -1078,17 +1081,18 @@ const CorporateToken3D: React.FC<{
  * 1:1 Square Dark Technological 3D Board Platform with Visible Thickness,
  * Electric Blue Perimeter Illumination, and Clean Uncluttered Center Arena
  */
-const BoardPlatform3D: React.FC<{ tileCount: number; logoVersion: number }> = ({
-  tileCount,
-  logoVersion,
-}) => {
+const BoardPlatform3D: React.FC<{
+  tileCount: number;
+  logoVersion: number;
+  lang: AppLanguage;
+}> = ({ tileCount, logoVersion, lang }) => {
   const gl = useThree((s) => s.gl);
   const geomSet = getBoardGeometrySet(tileCount);
   const { canvas: centerCanvas, texture: centerTex } = useMemo(() => {
     const c = document.createElement('canvas');
     c.width = 2048;
     c.height = 2048;
-    renderCenterStageCanvas(c, getLoadedCenterEmblem());
+    renderCenterStageCanvas(c, getLoadedCenterEmblem(), lang);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = Math.min(16, gl.capabilities.getMaxAnisotropy());
@@ -1100,9 +1104,9 @@ const BoardPlatform3D: React.FC<{ tileCount: number; logoVersion: number }> = ({
   }, [gl]);
 
   useEffect(() => {
-    renderCenterStageCanvas(centerCanvas, getLoadedCenterEmblem());
+    renderCenterStageCanvas(centerCanvas, getLoadedCenterEmblem(), lang);
     centerTex.needsUpdate = true;
-  }, [centerCanvas, centerTex, logoVersion]);
+  }, [centerCanvas, centerTex, logoVersion, lang]);
 
   useEffect(() => {
     return () => {
@@ -1164,10 +1168,18 @@ function getActorAnchorWorldPos(
   return [tx + placement.dx, 0.65 + placement.dy, tz + placement.dz];
 }
 
+function formatTransferActor(actorId: ActorId, lang: AppLanguage): string {
+  if (actorId === 'BANK') return lang === 'en' ? 'BANK' : 'BANCA';
+  if (actorId === 'POLICE') return lang === 'en' ? 'POLICE' : 'POLICÍA';
+  if (actorId === 'SYSTEM') return lang === 'en' ? 'SYSTEM' : 'SISTEMA';
+  return actorId;
+}
+
 const SettlementTransfers3D: React.FC<{
   view: PublicSessionView;
   occupantsByTile: Map<number, CompanyId[]>;
-}> = ({ view, occupantsByTile }) => {
+  lang: AppLanguage;
+}> = ({ view, occupantsByTile, lang }) => {
   const transfers = view.currentRound?.settlementTransfers ?? [];
   if (transfers.length === 0 || view.phase !== 'MOVE_SETTLE') {
     return null;
@@ -1207,7 +1219,8 @@ const SettlementTransfers3D: React.FC<{
                 style={{ borderColor: color }}
                 className="pointer-events-none select-none whitespace-nowrap rounded-full border bg-slate-950/95 px-2 py-0.5 font-mono-num text-[10px] font-black text-white shadow-lg"
               >
-                {tr.fromId} → {tr.toId}: {formatMC(tr.grossAmountCents)}
+                {formatTransferActor(tr.fromId, lang)} → {formatTransferActor(tr.toId, lang)}:{' '}
+                {formatMC(tr.grossAmountCents, true, lang)}
               </div>
             </Html>
           </group>
@@ -1218,6 +1231,7 @@ const SettlementTransfers3D: React.FC<{
 };
 
 export const Board3DScene: React.FC<{ view: PublicSessionView }> = ({ view }) => {
+  const { lang } = useI18n();
   const [logoVersion, setLogoVersion] = useState(0);
 
   useEffect(() => {
@@ -1299,7 +1313,7 @@ export const Board3DScene: React.FC<{ view: PublicSessionView }> = ({ view }) =>
           />
           <directionalLight position={[14, 18, -12]} intensity={0.45} color="#7dd3fc" />
 
-          <BoardPlatform3D tileCount={tileCount} logoVersion={logoVersion} />
+          <BoardPlatform3D tileCount={tileCount} logoVersion={logoVersion} lang={lang} />
 
           {view.tiles.map((tile) => (
             <BoardTile3D
@@ -1307,6 +1321,7 @@ export const Board3DScene: React.FC<{ view: PublicSessionView }> = ({ view }) =>
               tile={tile}
               view={view}
               logoVersion={logoVersion}
+              lang={lang}
             />
           ))}
 
@@ -1321,7 +1336,7 @@ export const Board3DScene: React.FC<{ view: PublicSessionView }> = ({ view }) =>
             />
           ))}
 
-          <SettlementTransfers3D view={view} occupantsByTile={occupantsByTile} />
+          <SettlementTransfers3D view={view} occupantsByTile={occupantsByTile} lang={lang} />
         </Canvas>
       </div>
     </WebGLErrorBoundary>

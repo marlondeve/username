@@ -81,6 +81,8 @@ export type TileType =
   | 'CAPITAL_MARKET'
   | 'FISCAL_AUDIT';
 
+export type AppLanguage = 'es' | 'en';
+
 export const CENTS_PER_MC = 100;
 
 export function toCents(mc: number): number {
@@ -91,10 +93,10 @@ export function toMC(cents: number): number {
   return cents / CENTS_PER_MC;
 }
 
-export function formatMC(cents: number, includeUnit = true): string {
+export function formatMC(cents: number, includeUnit = true, lang: AppLanguage = 'es'): string {
   const value = cents / CENTS_PER_MC;
   const isWhole = cents % CENTS_PER_MC === 0;
-  const formatted = value.toLocaleString('es-ES', {
+  const formatted = value.toLocaleString(lang === 'en' ? 'en-US' : 'es-ES', {
     minimumFractionDigits: isWhole ? 0 : 2,
     maximumFractionDigits: 2,
   });
@@ -340,6 +342,32 @@ export interface BoardTile {
   baseRentCents: number;
   descriptionEs: string;
   descriptionEn: string;
+}
+
+export function getLocalizedTileName(
+  tile: Pick<BoardTile, 'type' | 'name'>,
+  lang: AppLanguage = 'es'
+): string {
+  if (tile.type === 'START') {
+    return lang === 'en' ? 'START / Annual Results' : 'INICIO / Resultados Anuales';
+  }
+  if (tile.type === 'INNOVATION_RISK') {
+    return 'Market';
+  }
+  if (tile.type === 'CAPITAL_MARKET') {
+    return lang === 'en' ? 'Bank' : 'Banca';
+  }
+  if (tile.type === 'FISCAL_AUDIT') {
+    return lang === 'en' ? 'Government' : 'Gobierno';
+  }
+  return tile.name;
+}
+
+export function getLocalizedTileDescription(
+  tile: Pick<BoardTile, 'descriptionEs' | 'descriptionEn'>,
+  lang: AppLanguage = 'es'
+): string {
+  return lang === 'en' ? tile.descriptionEn || tile.descriptionEs : tile.descriptionEs || tile.descriptionEn;
 }
 
 /**
@@ -1426,6 +1454,8 @@ export interface BankInvoiceDilemma {
   roundId: number;
   companyId: CompanyId;
   tileIndex: number;
+  /** Template identifier for live ES/EN localization */
+  scenarioId?: string;
   /** Corner card theme: BANK (top-right), GOVERNMENT (top-left), MARKET (bottom-right) */
   cornerTheme?: CornerDilemmaTheme;
   /** PAY = obligation/cost card; GAIN = opportunity/revenue card */
@@ -1449,6 +1479,7 @@ export interface BankInvoiceDilemma {
   /** Signed final MC delta for the company (+gain or -cost) once resolved */
   netDeltaCents?: number;
   outcomeMessage: string | null;
+  outcomeMessageEn?: string | null;
   createdAt: string;
   resolvedAt: string | null;
 }
@@ -1470,7 +1501,9 @@ export interface PoliceAlert {
   codeUsed?: string;
   tileIndex?: number;
   title: string;
+  titleEn?: string;
   detail: string;
+  detailEn?: string;
   status: PoliceAlertStatus;
   finedAmountCents: number | null;
   paidCashCents: number;
@@ -1755,6 +1788,10 @@ export const DEFAULT_QR_CONFIG: QrConfig = {
   showJoinCode: true,
 };
 
+export const DEFAULT_QR_TITLE_EN = 'JOIN YOUR CORPORATION';
+export const DEFAULT_QR_SUBTITLE_EN =
+  'Scan the QR code from your phone to choose one of the 12 teams';
+
 export function normalizeQrConfig(raw?: Partial<QrConfig> | null): QrConfig {
   const hexRe = /^#[0-9a-fA-F]{6}$/;
   const validEc: QrErrorCorrectionLevel[] = ['L', 'M', 'Q', 'H'];
@@ -1817,7 +1854,9 @@ export interface GameEvent {
   roundId: number;
   type: string;
   title: string;
+  titleEn?: string;
   detail: string;
+  detailEn?: string;
   actorId: ActorId;
   public: boolean;
   payload?: Record<string, unknown>;

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { io, Socket } from 'socket.io-client';
-import { ActionAck, PublicSessionView, RoleType } from '@meritum/protocol';
+import { ActionAck, AppLanguage, PublicSessionView, RoleType } from '@meritum/protocol';
 import { APP_BASE_PATH } from './basePath.js';
+import { getGlobalAppLanguage, setGlobalAppLanguage } from './i18n.js';
 
 export interface UseGameSocketOptions {
   role: RoleType;
@@ -65,11 +66,30 @@ export function useGameSocket(options: UseGameSocketOptions) {
 
     socket.on('state.sync', (view: PublicSessionView) => {
       setSessionView(view);
+      if (view.rules?.language === 'es' || view.rules?.language === 'en') {
+        setGlobalAppLanguage(view.rules.language);
+      }
       if (view.serverNow) {
         const srvMs = new Date(view.serverNow).getTime();
         setClockOffsetMs(srvMs - Date.now());
       }
     });
+
+    socket.on(
+      'session.language',
+      (payload: { sessionId?: string; isDemo?: boolean; language?: AppLanguage }) => {
+        if (payload?.language !== 'es' && payload?.language !== 'en') return;
+        const targetHint = (options.defaultSessionId || '').toLowerCase();
+        const isViewingDemo = targetHint.includes('demo');
+        if (
+          !payload.sessionId ||
+          payload.sessionId === options.defaultSessionId ||
+          Boolean(payload.isDemo) === isViewingDemo
+        ) {
+          setGlobalAppLanguage(payload.language);
+        }
+      }
+    );
 
     socket.on('session.reset', () => {
       if (options.role === 'TEAM') {
@@ -141,11 +161,14 @@ export function useGameSocket(options: UseGameSocketOptions) {
           (payload.requestId as string) ||
           `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         if (!sock || !sock.connected) {
+          const isEn = getGlobalAppLanguage() === 'en';
           const errAck: ActionAck<T> = {
             ok: false,
             requestId,
             code: 'OFFLINE',
-            error: 'Sin conexión con el servidor. Esperando reconexión...',
+            error: isEn
+              ? 'No server connection. Waiting to reconnect...'
+              : 'Sin conexión con el servidor. Esperando reconexión...',
           };
           setLastError(errAck.error!);
           resolve(errAck);

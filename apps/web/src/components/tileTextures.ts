@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  AppLanguage,
   BoardTile,
   COMPANIES,
   COMPANY_IDS,
@@ -326,7 +327,8 @@ export function deriveProductTileVisualState(
 export function renderProductTileCanvas(
   canvas: HTMLCanvasElement,
   state: ProductTileVisualState,
-  logo: LoadedLogo | null
+  logo: LoadedLogo | null,
+  lang: AppLanguage = 'es'
 ): void {
   const S = 512;
   const TEX = 1024;
@@ -475,7 +477,7 @@ export function renderProductTileCanvas(
     ctx.fillStyle = '#ffffff';
     drawFittedText(
       ctx,
-      `R: ${formatMC(state.effectiveRentCents, false)} MC`,
+      `R: ${formatMC(state.effectiveRentCents, false, lang)} MC`,
       S / 2,
       pillY + pillH / 2 + 1,
       S - 72,
@@ -496,7 +498,7 @@ export function renderProductTileCanvas(
       ctx.fillStyle = '#bae6fd';
       drawFittedText(
         ctx,
-        `R+1: ${formatMC(state.nextRoundRentCents, false)} MC`,
+        `R+1: ${formatMC(state.nextRoundRentCents, false, lang)} MC`,
         S / 2,
         410,
         S - 112,
@@ -519,7 +521,7 @@ export function renderProductTileCanvas(
     ctx.fillStyle = '#fde047';
     drawFittedText(
       ctx,
-      `R+1: ${formatMC(state.nextRoundRentCents, false)} MC`,
+      `R+1: ${formatMC(state.nextRoundRentCents, false, lang)} MC`,
       S / 2,
       383,
       S - 76,
@@ -539,7 +541,7 @@ export function renderProductTileCanvas(
     ctx.fillStyle = '#020617';
     drawFittedText(
       ctx,
-      formatMC(state.priceCents),
+      formatMC(state.priceCents, true, lang),
       S / 2,
       384,
       S - 84,
@@ -620,7 +622,8 @@ export function renderCornerTileCanvas(
   canvas: HTMLCanvasElement,
   tileType: Exclude<BoardTile['type'], 'PRODUCT'>,
   rules: RuleConfig,
-  tileIndex?: number
+  tileIndex?: number,
+  lang: AppLanguage = 'es'
 ): void {
   const S = 512;
   const TEX = 1024;
@@ -634,40 +637,41 @@ export function renderCornerTileCanvas(
   ctx.clearRect(0, 0, TEX, TEX);
   ctx.setTransform(TEX / S, 0, 0, TEX / S, 0, 0);
 
+  const isEn = lang === 'en';
   let accent = '#38bdf8';
   let amountColor = '#7dd3fc';
-  let title = 'START';
-  let subtitle = 'ANNUAL RESULTS';
-  let valueText = `+${formatMC(rules.lapBonusCents)}`;
+  let title = isEn ? 'START' : 'INICIO';
+  let subtitle = isEn ? 'ANNUAL RESULTS' : 'RESULTADOS ANUALES';
+  let valueText = `+${formatMC(rules.lapBonusCents, true, lang)}`;
   let indexLabel = tileIndex !== undefined ? `#${tileIndex}` : '#0';
 
   if (tileType === 'START') {
     accent = '#38bdf8';
     amountColor = '#34d399';
-    title = 'START';
-    subtitle = 'ANNUAL RESULTS';
-    valueText = `+${formatMC(rules.lapBonusCents)}`;
+    title = isEn ? 'START' : 'INICIO';
+    subtitle = isEn ? 'ANNUAL RESULTS' : 'RESULTADOS ANUALES';
+    valueText = `+${formatMC(rules.lapBonusCents, true, lang)}`;
     indexLabel = tileIndex !== undefined ? `#${tileIndex}` : '#0';
   } else if (tileType === 'INNOVATION_RISK') {
     accent = '#a855f7';
     amountColor = '#c084fc';
     title = 'MARKET';
-    subtitle = 'CARTA';
-    valueText = 'DECISIÓN';
+    subtitle = isEn ? 'DILEMMA CARD' : 'CARTA DILEMA';
+    valueText = isEn ? 'DECISION' : 'DECISIÓN';
     indexLabel = tileIndex !== undefined ? `#${tileIndex}` : '#13';
   } else if (tileType === 'CAPITAL_MARKET') {
     accent = '#f59e0b';
     amountColor = '#fcd34d';
-    title = 'BANK';
-    subtitle = 'FACTURA';
-    valueText = 'DECISIÓN';
+    title = isEn ? 'BANK' : 'BANCA';
+    subtitle = isEn ? 'INVOICE' : 'FACTURA';
+    valueText = isEn ? 'DECISION' : 'DECISIÓN';
     indexLabel = tileIndex !== undefined ? `#${tileIndex}` : '#26';
   } else if (tileType === 'FISCAL_AUDIT') {
     accent = '#ef4444';
     amountColor = '#fca5a5';
-    title = 'GOBIERNO';
-    subtitle = 'CARTA';
-    valueText = 'DECISIÓN';
+    title = isEn ? 'GOVERNMENT' : 'GOBIERNO';
+    subtitle = isEn ? 'DILEMMA CARD' : 'CARTA DILEMA';
+    valueText = isEn ? 'DECISION' : 'DECISIÓN';
     indexLabel = tileIndex !== undefined ? `#${tileIndex}` : '#39';
   }
 
@@ -717,7 +721,7 @@ export function renderCornerTileCanvas(
     286,
     450,
     86,
-    54,
+    42,
     '900',
     '"Orbitron", "Inter", sans-serif'
   );
@@ -764,7 +768,8 @@ export function renderCornerTileCanvas(
  */
 export function renderCenterStageCanvas(
   canvas: HTMLCanvasElement,
-  emblem: HTMLImageElement | null
+  emblem: HTMLImageElement | null,
+  lang: AppLanguage = 'es'
 ): void {
   const S = 1024;
   const TEX = 2048;
@@ -850,14 +855,15 @@ export function renderCenterStageCanvas(
     ctx.restore();
   };
 
+  const zonePrefix = lang === 'en' ? 'PRODUCTS' : 'PRODUCTOS';
   // Bottom side (#1..#12 -> P1)
-  drawSideZoneBadge(S / 2, S - 72, 0, 'PRODUCTOS 1', '▼');
+  drawSideZoneBadge(S / 2, S - 72, 0, `${zonePrefix} 1`, '▼');
   // Right side (#14..#25 -> P2; rotated +90° so local ▲ points outward right)
-  drawSideZoneBadge(S - 72, S / 2, Math.PI / 2, 'PRODUCTOS 2', '▲');
+  drawSideZoneBadge(S - 72, S / 2, Math.PI / 2, `${zonePrefix} 2`, '▲');
   // Top side (#27..#38 -> P3)
-  drawSideZoneBadge(S / 2, 72, 0, 'PRODUCTOS 3', '▲');
+  drawSideZoneBadge(S / 2, 72, 0, `${zonePrefix} 3`, '▲');
   // Left side (#40..#51 -> P4; rotated -90° so local ▲ points outward left)
-  drawSideZoneBadge(72, S / 2, -Math.PI / 2, 'PRODUCTOS 4', '▲');
+  drawSideZoneBadge(72, S / 2, -Math.PI / 2, `${zonePrefix} 4`, '▲');
 
   if (emblem && emblem.complete && emblem.naturalWidth > 0) {
     const maxDim = 640;
@@ -887,9 +893,9 @@ export function renderCenterStageCanvas(
   }
 }
 
-export function createCenterStageTexture(): THREE.CanvasTexture {
+export function createCenterStageTexture(lang: AppLanguage = 'es'): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  renderCenterStageCanvas(canvas, getLoadedCenterEmblem());
+  renderCenterStageCanvas(canvas, getLoadedCenterEmblem(), lang);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;

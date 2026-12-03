@@ -1,4 +1,13 @@
-import { COMPANIES, CompanyId } from '@meritum/protocol';
+import { AppLanguage, COMPANIES, CompanyId, PublicServerQuizChallenge } from '@meritum/protocol';
+import { LocalizedQuizCopy, SERVER_QUIZ_BANK_EN_A } from './serverQuizBankEnA.js';
+import { SERVER_QUIZ_BANK_EN_B } from './serverQuizBankEnB.js';
+
+export type { LocalizedQuizCopy };
+
+export const SERVER_QUIZ_BANK_EN: Record<string, LocalizedQuizCopy> = {
+  ...SERVER_QUIZ_BANK_EN_A,
+  ...SERVER_QUIZ_BANK_EN_B,
+};
 
 export interface ProductQuizQuestion {
   id: string;
@@ -2493,4 +2502,39 @@ export function selectServerQuizQuestion(
     correctOptionIndex: 0,
     explanation: `Cada servidor obtenido en ${productName} (${compName}) incrementa la renta en +50% de la renta base desde la siguiente ronda.`,
   };
+}
+
+export function localizeQuizChallenge(
+  challenge: PublicServerQuizChallenge,
+  lang: AppLanguage = 'es'
+): PublicServerQuizChallenge {
+  if (lang !== 'en') return challenge;
+  const en = SERVER_QUIZ_BANK_EN[challenge.questionId];
+  if (en) {
+    return {
+      ...challenge,
+      question: en.question,
+      options: [...en.options] as [string, string, string, string],
+      explanation: challenge.explanation !== undefined ? en.explanation : undefined,
+    };
+  }
+  // Custom product name edited by Admin in Lobby
+  if (challenge.questionId.startsWith('custom_')) {
+    const compName = COMPANIES[challenge.companyId]?.name ?? challenge.companyId;
+    return {
+      ...challenge,
+      question: `Which corporation owns the strategic product "${challenge.productName}", and what is the effect of installing an additional server?`,
+      options: [
+        `Owned by ${compName}; increases the product's base rent by +50% starting next round`,
+        `Owned by the Bank and permanently removes product rent`,
+        `Owned by all rivals and reduces rent by -50%`,
+        `Generates no rent and disallows 25% share blocks`,
+      ],
+      explanation:
+        challenge.explanation !== undefined
+          ? `Each server on ${challenge.productName} (${compName}) boosts rent by +50% of base rent starting next round.`
+          : undefined,
+    };
+  }
+  return challenge;
 }

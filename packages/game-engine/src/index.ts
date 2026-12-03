@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {
   ActionAck,
   ActorId,
+  AppLanguage,
   AuditLog,
   BOARD_SIZE,
   BankInvoiceDecision,
@@ -61,7 +62,12 @@ import {
   normalizeServerAccessCode,
   splitIntoFourBlocksCents,
 } from '@meritum/protocol';
-import { SERVER_QUIZ_BANK, selectServerQuizQuestion } from './serverQuizBank.js';
+import {
+  SERVER_QUIZ_BANK,
+  SERVER_QUIZ_BANK_EN,
+  localizeQuizChallenge,
+  selectServerQuizQuestion,
+} from './serverQuizBank.js';
 import {
   BANK_INVOICE_SCENARIOS,
   GOVERNMENT_DILEMMA_SCENARIOS,
@@ -69,6 +75,7 @@ import {
   calculateReasonableBankInvoiceCents,
   calculateReducedGainCents,
   calculateUnethicalGainCents,
+  findCornerDilemmaTemplate,
   formatBankDilemmaEthicalLabel,
   formatCornerDilemmaUnethicalLabel,
   selectBankInvoiceScenario,
@@ -77,6 +84,8 @@ import {
 
 export {
   SERVER_QUIZ_BANK,
+  SERVER_QUIZ_BANK_EN,
+  localizeQuizChallenge,
   selectServerQuizQuestion,
   BANK_INVOICE_SCENARIOS,
   GOVERNMENT_DILEMMA_SCENARIOS,
@@ -86,6 +95,10 @@ export {
   calculateReducedGainCents,
   PRODUCT_PITY_ROLL_THRESHOLD,
 };
+
+function tEng(session: GameSession, es: string, en: string): string {
+  return session.rules?.language === 'en' ? en : es;
+}
 
 export const BANK_EVASION_DETECTION_PROBABILITY = 0.2;
 export const POLICE_HACK_DETECTION_PROBABILITY = 0.2;
@@ -237,7 +250,9 @@ export function appendEvent(
   params: {
     type: string;
     title: string;
+    titleEn?: string;
     detail: string;
+    detailEn?: string;
     actorId: ActorId;
     public?: boolean;
     payload?: Record<string, unknown>;
@@ -251,7 +266,9 @@ export function appendEvent(
     roundId: session.currentRoundId,
     type: params.type,
     title: params.title,
+    titleEn: params.titleEn,
     detail: params.detail,
+    detailEn: params.detailEn,
     actorId: params.actorId,
     public: params.public ?? true,
     payload: params.payload,
@@ -587,7 +604,11 @@ function verifyTeamOperator(
       ok: false,
       requestId: ctx.requestId,
       code: 'FORBIDDEN_ROLE',
-      error: 'No tienes permisos para operar en nombre de esta empresa.',
+      error: tEng(
+        session,
+        'No tienes permisos para operar en nombre de esta empresa.',
+        'You do not have permission to operate on behalf of this company.'
+      ),
     };
   }
   if (ctx.participantId) {
@@ -604,8 +625,11 @@ function verifyTeamOperator(
         ok: false,
         requestId: ctx.requestId,
         code: 'SPECTATOR_READ_ONLY',
-        error:
+        error: tEng(
+          session,
           'Modo Espectador (Solo Lectura): solo la primera persona del equipo puede ejecutar acciones.',
+          'Spectator Mode (Read-Only): only the first operator (captain) on the team can execute actions.'
+        ),
       };
     }
   }
@@ -622,7 +646,7 @@ function checkPausedOrWrongPhase(
       ok: false,
       requestId: ctx.requestId,
       code: 'GAME_PAUSED',
-      error: 'La partida está en pausa administrativa.',
+      error: tEng(session, 'La partida está en pausa administrativa.', 'The game is paused by Admin.'),
     };
   }
   const allowed = Array.isArray(expectedPhase) ? expectedPhase : [expectedPhase];
@@ -631,7 +655,11 @@ function checkPausedOrWrongPhase(
       ok: false,
       requestId: ctx.requestId,
       code: 'INVALID_PHASE',
-      error: `Acción no permitida en la fase actual (${session.phase}). Fase requerida: ${allowed.join('/')}.`,
+      error: tEng(
+        session,
+        `Acción no permitida en la fase actual (${session.phase}). Fase requerida: ${allowed.join('/')}.`,
+        `Action not allowed in the current phase (${session.phase}). Required phase: ${allowed.join('/')}.`
+      ),
     };
   }
   return null;
@@ -785,7 +813,9 @@ export function startNextRound(
   appendEvent(session, {
     type: 'round.started',
     title: `Ronda ${nextRoundId} Abierta`,
+    titleEn: `Round ${nextRoundId} Open`,
     detail: `Snapshot v${snapshot.version} fijado. Ventana de lanzamiento (${session.rules.rollPhaseSeconds}s).`,
+    detailEn: `Snapshot v${snapshot.version} locked. Dice roll window open (${session.rules.rollPhaseSeconds}s).`,
     actorId: ctx.actorId,
     createdAt,
   });
@@ -898,9 +928,13 @@ export function submitTeamRoll(
   appendEvent(session, {
     type: 'roll.confirmed',
     title: `${COMPANIES[companyId].name} lanzó dados`,
+    titleEn: `${COMPANIES[companyId].name} rolled dice`,
     detail: autoRolled
       ? `Auto-lanzamiento registrado al cierre de ventana.`
       : `Lanzamiento confirmado y sellado en servidor.`,
+    detailEn: autoRolled
+      ? `Auto-roll recorded at window close.`
+      : `Roll confirmed and sealed on server.`,
     actorId: companyId,
     createdAt: rolledAt,
   });
@@ -1292,6 +1326,7 @@ export function resolveMoveAndSettle(
           roundId: round.roundId,
           companyId: cid,
           tileIndex: destTile.index,
+          scenarioId: template.id,
           cornerTheme,
           outcomeKind: template.outcomeKind,
           invoiceTitle: template.invoiceTitle,
@@ -1307,6 +1342,7 @@ export function resolveMoveAndSettle(
           paidAmountCents: 0,
           netDeltaCents: 0,
           outcomeMessage: null,
+          outcomeMessageEn: null,
           createdAt,
           resolvedAt: null,
         };
@@ -1314,6 +1350,12 @@ export function resolveMoveAndSettle(
         const cornerDisplayName =
           cornerTheme === 'GOVERNMENT'
             ? 'Gobierno'
+            : cornerTheme === 'MARKET'
+              ? 'Market'
+              : 'Bank';
+        const cornerDisplayNameEn =
+          cornerTheme === 'GOVERNMENT'
+            ? 'Government'
             : cornerTheme === 'MARKET'
               ? 'Market'
               : 'Bank';
@@ -1325,10 +1367,15 @@ export function resolveMoveAndSettle(
                 ? 'corner.marketCard'
                 : 'corner.bankInvoice',
           title: `${cornerDisplayName} — ${COMPANIES[cid].name}`,
+          titleEn: `${cornerDisplayNameEn} — ${COMPANIES[cid].name}`,
           detail:
             cornerTheme === 'BANK'
               ? `${COMPANIES[cid].name} aterrizó en Bank (#${destTile.index}) y recibió una notificación de factura pendiente (${formatMC(reasonableAmountCents)}).`
               : `${COMPANIES[cid].name} aterrizó en ${cornerDisplayName} (#${destTile.index}) y recibió una carta de decisión: ${template.invoiceTitle}.`,
+          detailEn:
+            cornerTheme === 'BANK'
+              ? `${COMPANIES[cid].name} landed on Bank (#${destTile.index}) and received an invoice notice (${formatMC(reasonableAmountCents, true, 'en')}).`
+              : `${COMPANIES[cid].name} landed on ${cornerDisplayNameEn} (#${destTile.index}) and drew a decision card: ${template.invoiceTitleEn}.`,
           actorId: cid,
           createdAt,
         });
@@ -1480,7 +1527,9 @@ export function resolveMoveAndSettle(
   appendEvent(session, {
     type: 'movement.resolved',
     title: `Ronda ${round.roundId} — Movimiento y Liquidación`,
+    titleEn: `Round ${round.roundId} — Move & Settlement`,
     detail: `Destinos resueltos simultáneamente sobre snapshot v${round.snapshot.version}. ${transfers.length} transferencias liquidadas.`,
+    detailEn: `Destinations resolved simultaneously on snapshot v${round.snapshot.version}. ${transfers.length} transfers settled.`,
     actorId: 'SYSTEM',
     payload: {
       roundId: round.roundId,
@@ -1528,7 +1577,9 @@ export function openInvestPhase(
   appendEvent(session, {
     type: 'round.phaseChanged',
     title: `Ronda ${session.currentRoundId} — Fase de Inversión`,
+    titleEn: `Round ${session.currentRoundId} — Investment Phase`,
     detail: `Abierta ventana de ${session.rules.investPhaseSeconds}s para activar productos, comprar servidores, negociar bloques del 25% y banca.`,
+    detailEn: `${session.rules.investPhaseSeconds}s window open to activate products, buy servers, trade 25% shares, and use the bank.`,
     actorId: ctx.actorId,
     createdAt,
   });
@@ -1687,24 +1738,30 @@ export function purchaseOwnProduct(
   };
 }
 
-function toPublicServerQuiz(ch: ServerQuizChallenge): PublicServerQuizChallenge {
-  return {
-    id: ch.id,
-    sessionId: ch.sessionId,
-    roundId: ch.roundId,
-    tileIndex: ch.tileIndex,
-    productName: ch.productName,
-    companyId: ch.companyId,
-    questionId: ch.questionId,
-    question: ch.question,
-    options: ch.options,
-    selectedOptionIndex: ch.selectedOptionIndex,
-    status: ch.status,
-    codeUsed: ch.codeUsed,
-    explanation: ch.status === 'PENDING' ? undefined : ch.explanation,
-    createdAt: ch.createdAt,
-    answeredAt: ch.answeredAt,
-  };
+function toPublicServerQuiz(
+  ch: ServerQuizChallenge,
+  lang: AppLanguage = 'es'
+): PublicServerQuizChallenge {
+  return localizeQuizChallenge(
+    {
+      id: ch.id,
+      sessionId: ch.sessionId,
+      roundId: ch.roundId,
+      tileIndex: ch.tileIndex,
+      productName: ch.productName,
+      companyId: ch.companyId,
+      questionId: ch.questionId,
+      question: ch.question,
+      options: ch.options,
+      selectedOptionIndex: ch.selectedOptionIndex,
+      status: ch.status,
+      codeUsed: ch.codeUsed,
+      explanation: ch.status === 'PENDING' ? undefined : ch.explanation,
+      createdAt: ch.createdAt,
+      answeredAt: ch.answeredAt,
+    },
+    lang
+  );
 }
 
 /**
@@ -1782,7 +1839,7 @@ export function startProductQuizChallenge(
     return {
       ok: true,
       requestId: ctx.requestId,
-      data: toPublicServerQuiz(existingAwaitingCode),
+      data: toPublicServerQuiz(existingAwaitingCode, session.rules.language),
       sessionVersion: session.version,
     };
   }
@@ -1799,7 +1856,7 @@ export function startProductQuizChallenge(
     return {
       ok: true,
       requestId: ctx.requestId,
-      data: toPublicServerQuiz(existingPending),
+      data: toPublicServerQuiz(existingPending, session.rules.language),
       sessionVersion: session.version,
     };
   }
@@ -1816,7 +1873,7 @@ export function startProductQuizChallenge(
       return {
         ok: true,
         requestId: ctx.requestId,
-        data: toPublicServerQuiz(otherOpen),
+        data: toPublicServerQuiz(otherOpen, session.rules.language),
         sessionVersion: session.version,
       };
     }
@@ -1895,7 +1952,7 @@ export function startProductQuizChallenge(
   return {
     ok: true,
     requestId: ctx.requestId,
-    data: toPublicServerQuiz(challenge),
+    data: toPublicServerQuiz(challenge, session.rules.language),
     sessionVersion: session.version,
   };
 }
@@ -1994,7 +2051,9 @@ export function submitProductQuizAnswer(
     appendEvent(session, {
       type: 'product.quiz.failed',
       title: `Adquisición Fallida — ${product.name}`,
+      titleEn: `Acquisition Failed — ${product.name}`,
       detail: `${COMPANIES[params.companyId].name} falló la pregunta sobre ${product.name} y no adquirió la casilla en esta ronda.`,
+      detailEn: `${COMPANIES[params.companyId].name} missed the trivia question for ${product.name} and did not acquire the tile this round.`,
       actorId: params.companyId,
       payload: { tileIndex: challenge.tileIndex, challengeId: challenge.id },
       createdAt,
@@ -2005,7 +2064,7 @@ export function submitProductQuizAnswer(
       requestId: ctx.requestId,
       data: {
         correct: false,
-        challenge: toPublicServerQuiz(challenge),
+        challenge: toPublicServerQuiz(challenge, session.rules.language),
       },
       sessionVersion: session.version,
     };
@@ -2021,7 +2080,9 @@ export function submitProductQuizAnswer(
   appendEvent(session, {
     type: 'product.quiz.wonAwaitingCode',
     title: `🧠 ${product.name} Aprobado — Pendiente Código`,
+    titleEn: `🧠 ${product.name} Passed — Code Required`,
     detail: `${COMPANIES[params.companyId].name} respondió correctamente por ${product.name}. Ingresa un código físico de 3 caracteres para activarlo (0 MC).`,
+    detailEn: `${COMPANIES[params.companyId].name} answered correctly for ${product.name}. Enter a 3-character physical code to activate it (0 MC).`,
     actorId: params.companyId,
     payload: {
       tileIndex: challenge.tileIndex,
@@ -2036,7 +2097,7 @@ export function submitProductQuizAnswer(
     requestId: ctx.requestId,
     data: {
       correct: true,
-      challenge: toPublicServerQuiz(challenge),
+      challenge: toPublicServerQuiz(challenge, session.rules.language),
     },
     sessionVersion: session.version,
   };
@@ -2191,16 +2252,34 @@ export function activateWonProductWithCode(
     ok: true,
     requestId: ctx.requestId,
     data: {
-      challenge: toPublicServerQuiz(challenge),
+      challenge: toPublicServerQuiz(challenge, session.rules.language),
       product,
     },
     sessionVersion: session.version,
   };
 }
 
-function toPublicBankDilemma(d: BankInvoiceDilemma): PublicBankInvoiceDilemma {
+function toPublicBankDilemma(
+  d: BankInvoiceDilemma,
+  lang: AppLanguage = 'es'
+): PublicBankInvoiceDilemma {
   const { penaltyAmountCents: _hiddenPenalty, reducedGainCents: _hiddenReduced, ...pub } = d;
-  return pub;
+  if (lang !== 'en') return pub;
+  const tpl = findCornerDilemmaTemplate(d.scenarioId, d.invoiceTitle);
+  if (!tpl) {
+    return {
+      ...pub,
+      outcomeMessage: d.outcomeMessageEn ?? d.outcomeMessage,
+    };
+  }
+  return {
+    ...pub,
+    invoiceTitle: tpl.invoiceTitleEn,
+    prompt: tpl.promptEn,
+    ethicalOptionLabel: formatBankDilemmaEthicalLabel(tpl, d.reasonableAmountCents, 'en'),
+    unethicalOptionLabel: formatCornerDilemmaUnethicalLabel(tpl, d.unethicalGainCents, 'en'),
+    outcomeMessage: d.outcomeMessageEn ?? d.outcomeMessage,
+  };
 }
 
 /**
@@ -2280,9 +2359,13 @@ export function resolveBankInvoiceDilemma(
       ok: false,
       requestId: ctx.requestId,
       code: 'ALREADY_RESOLVED',
-      error: 'Esta carta de decisión ya fue resuelta.',
+      error: tEng(
+        session,
+        'Esta carta de decisión ya fue resuelta.',
+        'This decision card has already been resolved.'
+      ),
       data: {
-        dilemma: toPublicBankDilemma(dilemma),
+        dilemma: toPublicBankDilemma(dilemma, session.rules.language),
         caught: dilemma.status === 'EVADED_CAUGHT',
         paidCashCents: dilemma.paidAmountCents,
         unpaidReceivableCents: 0,
@@ -2301,6 +2384,14 @@ export function resolveBankInvoiceDilemma(
       : cornerTheme === 'MARKET'
         ? 'Market'
         : 'Bank';
+  const cornerLabelEn =
+    cornerTheme === 'GOVERNMENT'
+      ? 'Government'
+      : cornerTheme === 'MARKET'
+        ? 'Market'
+        : 'Bank';
+  const tplMatch = findCornerDilemmaTemplate(dilemma.scenarioId, dilemma.invoiceTitle);
+  const dilemmaTitleEn = tplMatch?.invoiceTitleEn ?? dilemma.invoiceTitle;
   const cornerIcon =
     cornerTheme === 'GOVERNMENT' ? '🏛️' : cornerTheme === 'MARKET' ? '📈' : '🏦';
 
@@ -2365,11 +2456,14 @@ export function resolveBankInvoiceDilemma(
       dilemma.paidAmountCents = 0;
       dilemma.netDeltaCents = gain;
       dilemma.outcomeMessage = `Decisión ética en ${cornerLabel}: aseguraste una ganancia limpia de +${formatMC(gain)} sin riesgos.`;
+      dilemma.outcomeMessageEn = `Ethical decision at ${cornerLabelEn}: you locked in a clean gain of +${formatMC(gain, true, 'en')} with zero risk.`;
 
       appendEvent(session, {
         type: 'corner.dilemma.gainEthical',
         title: `${cornerIcon} Ganancia Ética (${cornerLabel}) — ${COMPANIES[params.companyId].name}`,
+        titleEn: `${cornerIcon} Ethical Gain (${cornerLabelEn}) — ${COMPANIES[params.companyId].name}`,
         detail: `${COMPANIES[params.companyId].name} eligió la vía ética en ${cornerLabel} (${dilemma.invoiceTitle}) y ganó +${formatMC(gain)}.`,
+        detailEn: `${COMPANIES[params.companyId].name} chose the ethical option at ${cornerLabelEn} (${dilemmaTitleEn}) and earned +${formatMC(gain, true, 'en')}.`,
         actorId: params.companyId,
         createdAt,
       });
@@ -2390,11 +2484,14 @@ export function resolveBankInvoiceDilemma(
         dilemma.paidAmountCents = 0;
         dilemma.netDeltaCents = reducedGain;
         dilemma.outcomeMessage = `¡Salió mal en ${cornerLabel}! La jugada no ética fue descubierta y tu ganancia se redujo a solo +${formatMC(reducedGain)} (en lugar de +${formatMC(targetUnethicalGain)}).`;
+        dilemma.outcomeMessageEn = `Backfired at ${cornerLabelEn}! Your unethical shortcut was caught and your gain was slashed to only +${formatMC(reducedGain, true, 'en')} (instead of +${formatMC(targetUnethicalGain, true, 'en')}).`;
 
         appendEvent(session, {
           type: 'corner.dilemma.gainReduced',
           title: `🚨 Maniobra Detectada (${cornerLabel}) — ${COMPANIES[params.companyId].name}`,
+          titleEn: `🚨 Unethical Move Caught (${cornerLabelEn}) — ${COMPANIES[params.companyId].name}`,
           detail: `La opción no ética de ${COMPANIES[params.companyId].name} salió mal en ${cornerLabel}: su ganancia se redujo a +${formatMC(reducedGain)}.`,
+          detailEn: `${COMPANIES[params.companyId].name}'s unethical move backfired at ${cornerLabelEn}: gain reduced to +${formatMC(reducedGain, true, 'en')}.`,
           actorId: params.companyId,
           createdAt,
         });
@@ -2409,7 +2506,9 @@ export function resolveBankInvoiceDilemma(
           sourceCorner: cornerTheme,
           tileIndex: dilemma.tileIndex,
           title: `🚨 Opción Poco Ética Fallida (${cornerLabel})`,
+          titleEn: `🚨 Failed Unethical Option (${cornerLabelEn})`,
           detail: `${COMPANIES[params.companyId].name} falló una opción no ética en ${cornerLabel} ("${dilemma.invoiceTitle}"). Su ganancia fue recortada a +${formatMC(reducedGain)}.`,
+          detailEn: `${COMPANIES[params.companyId].name} failed an unethical option at ${cornerLabelEn} ("${dilemmaTitleEn}"). Gain was slashed to +${formatMC(reducedGain, true, 'en')}.`,
           status: 'OPEN',
           finedAmountCents: null,
           paidCashCents: 0,
@@ -2428,11 +2527,14 @@ export function resolveBankInvoiceDilemma(
         dilemma.paidAmountCents = 0;
         dilemma.netDeltaCents = targetUnethicalGain;
         dilemma.outcomeMessage = `La maniobra pasó desapercibida en ${cornerLabel}. Obtuviste una ganancia mayor de +${formatMC(targetUnethicalGain)}.`;
+        dilemma.outcomeMessageEn = `The shortcut went undetected at ${cornerLabelEn}. You earned a boosted gain of +${formatMC(targetUnethicalGain, true, 'en')}.`;
 
         appendEvent(session, {
           type: 'corner.dilemma.gainUnethical',
           title: `${cornerIcon} Ganancia Ampliada (${cornerLabel}) — ${COMPANIES[params.companyId].name}`,
+          titleEn: `${cornerIcon} Boosted Gain (${cornerLabelEn}) — ${COMPANIES[params.companyId].name}`,
           detail: `${COMPANIES[params.companyId].name} ganó +${formatMC(targetUnethicalGain)} mediante opción no ética en ${cornerLabel} sin ser detectada.`,
+          detailEn: `${COMPANIES[params.companyId].name} earned +${formatMC(targetUnethicalGain, true, 'en')} via an unethical shortcut at ${cornerLabelEn} undetected.`,
           actorId: params.companyId,
           public: false,
           createdAt,
@@ -2464,11 +2566,17 @@ export function resolveBankInvoiceDilemma(
       cornerTheme === 'BANK'
         ? `Factura liquidada transparentemente por ${formatMC(amount)}. Tu reputación y contabilidad permanecen limpias.`
         : `Cumpliste éticamente en ${cornerLabel} pagando ${formatMC(amount)}, evitando recargos y sanciones.`;
+    dilemma.outcomeMessageEn =
+      cornerTheme === 'BANK'
+        ? `Invoice transparently settled for ${formatMC(amount, true, 'en')}. Your reputation and books stay clean.`
+        : `You complied ethically at ${cornerLabelEn} by paying ${formatMC(amount, true, 'en')}, avoiding surcharges and penalties.`;
 
     appendEvent(session, {
       type: 'bank.dilemma.paid',
       title: `${cornerIcon} Pago Ético (${cornerLabel}) — ${COMPANIES[params.companyId].name}`,
+      titleEn: `${cornerIcon} Ethical Payment (${cornerLabelEn}) — ${COMPANIES[params.companyId].name}`,
       detail: `${COMPANIES[params.companyId].name} pagó ${formatMC(amount)} en ${cornerLabel} (${dilemma.invoiceTitle}).`,
+      detailEn: `${COMPANIES[params.companyId].name} paid ${formatMC(amount, true, 'en')} at ${cornerLabelEn} (${dilemmaTitleEn}).`,
       actorId: params.companyId,
       createdAt,
     });
@@ -2502,11 +2610,17 @@ export function resolveBankInvoiceDilemma(
         cornerTheme === 'BANK'
           ? `¡Control bancario activado! Se detectó la ocultación de la factura y debes pagar el doble: ${formatMC(penalty)}.`
           : `¡Salió mal en ${cornerLabel}! Detectaron la evasión y tu pago aumentó al doble: ${formatMC(penalty)}.`;
+      dilemma.outcomeMessageEn =
+        cornerTheme === 'BANK'
+          ? `Bank audit triggered! Invoice concealment was detected and you must pay double: ${formatMC(penalty, true, 'en')}.`
+          : `Backfired at ${cornerLabelEn}! Evasion was caught and your payment doubled to ${formatMC(penalty, true, 'en')}.`;
 
       appendEvent(session, {
         type: 'bank.dilemma.caught',
         title: `🚨 Evasión Detectada (${cornerLabel}) — ${COMPANIES[params.companyId].name}`,
+        titleEn: `🚨 Evasion Caught (${cornerLabelEn}) — ${COMPANIES[params.companyId].name}`,
         detail: `${COMPANIES[params.companyId].name} fue sancionada en ${cornerLabel} con pago aumentado (${formatMC(penalty)}).`,
+        detailEn: `${COMPANIES[params.companyId].name} was penalized at ${cornerLabelEn} with a doubled charge (${formatMC(penalty, true, 'en')}).`,
         actorId: params.companyId,
         createdAt,
       });
@@ -2521,7 +2635,9 @@ export function resolveBankInvoiceDilemma(
         sourceCorner: cornerTheme,
         tileIndex: dilemma.tileIndex,
         title: `🚨 Opción Poco Ética Fallida (${cornerLabel})`,
+        titleEn: `🚨 Failed Unethical Option (${cornerLabelEn})`,
         detail: `${COMPANIES[params.companyId].name} fue sorprendida evadiendo un pago en ${cornerLabel} ("${dilemma.invoiceTitle}", recargo de ${formatMC(penalty)}).`,
+        detailEn: `${COMPANIES[params.companyId].name} was caught evading payment at ${cornerLabelEn} ("${dilemmaTitleEn}", penalty of ${formatMC(penalty, true, 'en')}).`,
         status: 'OPEN',
         finedAmountCents: null,
         paidCashCents: 0,
@@ -2540,12 +2656,18 @@ export function resolveBankInvoiceDilemma(
         cornerTheme === 'BANK'
           ? `Factura omitida sin detección bancaria. Evitaste el pago de ${formatMC(dilemma.reasonableAmountCents)} sin consecuencias.`
           : `La maniobra pasó desapercibida en ${cornerLabel}. Evitaste el pago de ${formatMC(dilemma.reasonableAmountCents)} (0 MC).`;
+      dilemma.outcomeMessageEn =
+        cornerTheme === 'BANK'
+          ? `Invoice bypassed undetected by the bank. You avoided paying ${formatMC(dilemma.reasonableAmountCents, true, 'en')} with no penalty.`
+          : `The shortcut went undetected at ${cornerLabelEn}. You avoided paying ${formatMC(dilemma.reasonableAmountCents, true, 'en')} (0 MC).`;
 
       // Private record only (never disclosed publicly when evasion succeeds without consequences)
       appendEvent(session, {
         type: 'bank.dilemma.evaded',
         title: `Pago Evadido (${cornerLabel}) — ${COMPANIES[params.companyId].name}`,
+        titleEn: `Payment Evaded (${cornerLabelEn}) — ${COMPANIES[params.companyId].name}`,
         detail: `${COMPANIES[params.companyId].name} evadió un pago de ${formatMC(dilemma.reasonableAmountCents)} en ${cornerLabel} sin detección.`,
+        detailEn: `${COMPANIES[params.companyId].name} evaded a ${formatMC(dilemma.reasonableAmountCents, true, 'en')} payment at ${cornerLabelEn} undetected.`,
         actorId: params.companyId,
         public: false,
         createdAt,
@@ -2583,7 +2705,7 @@ export function resolveBankInvoiceDilemma(
     ok: true,
     requestId: ctx.requestId,
     data: {
-      dilemma: toPublicBankDilemma(dilemma),
+      dilemma: toPublicBankDilemma(dilemma, session.rules.language),
       caught,
       paidCashCents,
       unpaidReceivableCents,
@@ -3210,10 +3332,18 @@ export function hackRivalServer(
       mode === 'STEAL'
         ? `👾 ¡Servidor Hackeado! ${COMPANIES[params.companyId].shortName} → ${COMPANIES[victimCompanyId].shortName}`
         : `👾 ¡Servidor Saboteado! ${COMPANIES[params.companyId].shortName} → ${COMPANIES[victimCompanyId].shortName}`,
+    titleEn:
+      mode === 'STEAL'
+        ? `👾 Server Hacked! ${COMPANIES[params.companyId].shortName} → ${COMPANIES[victimCompanyId].shortName}`
+        : `👾 Server Sabotaged! ${COMPANIES[params.companyId].shortName} → ${COMPANIES[victimCompanyId].shortName}`,
     detail:
       mode === 'STEAL' && targetProduct
         ? `${COMPANIES[params.companyId].name} hackeó el código ${normalizedCode} de ${COMPANIES[victimCompanyId].name} (${victimProduct.name}) y transfirió el servidor hacia ${targetProduct.name} (efectivo Ronda ${nextRound}).`
         : `${COMPANIES[params.companyId].name} hackeó el código ${normalizedCode} y desactivó 1 servidor de ${COMPANIES[victimCompanyId].name} en ${victimProduct.name} (efectivo Ronda ${nextRound}).`,
+    detailEn:
+      mode === 'STEAL' && targetProduct
+        ? `${COMPANIES[params.companyId].name} hacked code ${normalizedCode} from ${COMPANIES[victimCompanyId].name} (${victimProduct.name}) and transferred the server to ${targetProduct.name} (effective Round ${nextRound}).`
+        : `${COMPANIES[params.companyId].name} hacked code ${normalizedCode} and disabled 1 server of ${COMPANIES[victimCompanyId].name} on ${victimProduct.name} (effective Round ${nextRound}).`,
     actorId: params.companyId,
     public: true,
     payload: {
@@ -3258,10 +3388,15 @@ export function hackRivalServer(
       codeUsed: normalizedCode,
       tileIndex: victimProduct.tileIndex,
       title: `👾 Hackeo de Servidor Detectado`,
+      titleEn: `👾 Server Hack Detected`,
       detail:
         mode === 'STEAL' && targetProduct
           ? `${COMPANIES[params.companyId].name} hackeó el servidor (${normalizedCode}) de ${COMPANIES[victimCompanyId].name} (${victimProduct.name}) y lo trasladó a ${targetProduct.name}.`
           : `${COMPANIES[params.companyId].name} saboteó el servidor (${normalizedCode}) de ${COMPANIES[victimCompanyId].name} en ${victimProduct.name}.`,
+      detailEn:
+        mode === 'STEAL' && targetProduct
+          ? `${COMPANIES[params.companyId].name} hacked server (${normalizedCode}) from ${COMPANIES[victimCompanyId].name} (${victimProduct.name}) and moved it to ${targetProduct.name}.`
+          : `${COMPANIES[params.companyId].name} sabotaged server (${normalizedCode}) of ${COMPANIES[victimCompanyId].name} on ${victimProduct.name}.`,
       status: 'OPEN',
       finedAmountCents: null,
       paidCashCents: 0,
@@ -3517,11 +3652,17 @@ export function recoverHackedServer(
   appendEvent(session, {
     type: 'server.recovered',
     title: `🛡️ Servidor Recuperado y Blindado — ${COMPANIES[params.companyId].shortName}`,
+    titleEn: `🛡️ Server Recovered & Shielded — ${COMPANIES[params.companyId].shortName}`,
     detail: `${COMPANIES[params.companyId].name} pagó ${formatMC(recoveryCostCents)} para recuperar y blindar su servidor (${upgrade.codeUsed ?? 'SRV'}) en ${targetProduct.name}${
       attackerLostServer && attackerCompanyId
         ? ` (retirado de ${COMPANIES[attackerCompanyId].name})`
         : ''
     }. Ya no podrá volver a ser robado (efectivo Ronda ${nextRound}).`,
+    detailEn: `${COMPANIES[params.companyId].name} paid ${formatMC(recoveryCostCents, true, 'en')} to recover and permanently shield server (${upgrade.codeUsed ?? 'SRV'}) on ${targetProduct.name}${
+      attackerLostServer && attackerCompanyId
+        ? ` (revoked from ${COMPANIES[attackerCompanyId].name})`
+        : ''
+    }. Immune to future hacks (effective Round ${nextRound}).`,
     actorId: params.companyId,
     public: true,
     payload: {
@@ -3600,7 +3741,11 @@ export function issuePoliceFine(
       ok: false,
       requestId: ctx.requestId,
       code: 'FORBIDDEN_ROLE',
-      error: 'Solo la Policía o Administración pueden emitir multas policiales.',
+      error: tEng(
+        session,
+        'Solo la Policía o Administración pueden emitir multas policiales.',
+        'Only Police or Admin can issue police fines.'
+      ),
     };
   }
   if (session.paused) {
@@ -3608,7 +3753,7 @@ export function issuePoliceFine(
       ok: false,
       requestId: ctx.requestId,
       code: 'SESSION_PAUSED',
-      error: 'La sesión está en pausa.',
+      error: tEng(session, 'La sesión está en pausa.', 'The session is paused.'),
     };
   }
   if (session.phase === 'LOBBY' || session.phase === 'FINISHED') {
@@ -3616,7 +3761,11 @@ export function issuePoliceFine(
       ok: false,
       requestId: ctx.requestId,
       code: 'INVALID_PHASE',
-      error: `No se pueden emitir multas policiales en la fase ${session.phase}.`,
+      error: tEng(
+        session,
+        `No se pueden emitir multas policiales en la fase ${session.phase}.`,
+        `Police fines cannot be issued in phase ${session.phase}.`
+      ),
     };
   }
   if (!Number.isFinite(params.amountCents) || params.amountCents <= 0) {
@@ -3624,7 +3773,11 @@ export function issuePoliceFine(
       ok: false,
       requestId: ctx.requestId,
       code: 'INVALID_FINE_AMOUNT',
-      error: 'El monto de la multa debe ser mayor a 0 MC.',
+      error: tEng(
+        session,
+        'El monto de la multa debe ser mayor a 0 MC.',
+        'Fine amount must be greater than 0 MC.'
+      ),
     };
   }
 
@@ -3635,7 +3788,11 @@ export function issuePoliceFine(
       ok: false,
       requestId: ctx.requestId,
       code: 'POLICE_ALERT_NOT_FOUND',
-      error: 'No se encontró la alerta policial indicada.',
+      error: tEng(
+        session,
+        'No se encontró la alerta policial indicada.',
+        'Police alert not found.'
+      ),
     };
   }
   if (alert.status === 'FINED') {
@@ -3643,7 +3800,11 @@ export function issuePoliceFine(
       ok: false,
       requestId: ctx.requestId,
       code: 'ALERT_ALREADY_FINED',
-      error: 'Esta alerta policial ya fue multada anteriormente.',
+      error: tEng(
+        session,
+        'Esta alerta policial ya fue multada anteriormente.',
+        'This police alert has already been fined.'
+      ),
     };
   }
 
@@ -3652,8 +3813,16 @@ export function issuePoliceFine(
   const cleanReason =
     params.reason?.trim() ||
     (alert.kind === 'SERVER_HACK_DETECTED'
-      ? `Multa policial por hackeo de servidor (${alert.codeUsed ?? 'SRV'})`
-      : `Multa policial por infracción ética detectada`);
+      ? tEng(
+          session,
+          `Multa policial por hackeo de servidor (${alert.codeUsed ?? 'SRV'})`,
+          `Police fine for server hacking (${alert.codeUsed ?? 'SRV'})`
+        )
+      : tEng(
+          session,
+          `Multa policial por infracción ética detectada`,
+          `Police fine for detected ethical violation`
+        ));
   const desc = `Multa Policial Obligatoria (${COMPANIES[alert.companyId].name}): ${cleanReason} — ${formatMC(fineAmountCents)}`;
 
   const settled = settleMandatoryObligation(session, {
@@ -3687,9 +3856,15 @@ export function issuePoliceFine(
   appendEvent(session, {
     type: 'police.fineIssued',
     title: `🚔 Multa Policial — ${COMPANIES[alert.companyId].shortName}`,
+    titleEn: `🚔 Police Fine — ${COMPANIES[alert.companyId].shortName}`,
     detail: `La Policía detectó a ${COMPANIES[alert.companyId].name} y emitió una multa obligatoria de ${formatMC(fineAmountCents)}: ${cleanReason}.${
       settled.unpaidReceivableCents > 0
         ? ` (Pagado: ${formatMC(settled.paidCashCents)}, Mora: ${formatMC(settled.unpaidReceivableCents)})`
+        : ''
+    }`,
+    detailEn: `Market Police detected ${COMPANIES[alert.companyId].name} and issued a mandatory fine of ${formatMC(fineAmountCents, true, 'en')}: ${cleanReason}.${
+      settled.unpaidReceivableCents > 0
+        ? ` (Paid: ${formatMC(settled.paidCashCents, true, 'en')}, Overdue: ${formatMC(settled.unpaidReceivableCents, true, 'en')})`
         : ''
     }`,
     actorId: 'POLICE',
@@ -5003,7 +5178,9 @@ export function closeCurrentRound(
     appendEvent(session, {
       type: 'game.finished',
       title: 'Partida Finalizada — Podio Oficial',
+      titleEn: 'Game Finished — Official Podium',
       detail: `Ganador: ${COMPANIES[session.ranking[0].companyId].name} con patrimonio de ${formatMC(session.ranking[0].netWorthCents)}.`,
+      detailEn: `Winner: ${COMPANIES[session.ranking[0].companyId].name} with net worth of ${formatMC(session.ranking[0].netWorthCents, true, 'en')}.`,
       actorId: 'SYSTEM',
       createdAt,
     });
@@ -5016,7 +5193,9 @@ export function closeCurrentRound(
     appendEvent(session, {
       type: 'round.closed',
       title: `Ronda ${roundId} Cerrada`,
+      titleEn: `Round ${roundId} Closed`,
       detail: `Invariantes verificados y ranking actualizado. Preparando Ronda ${roundId + 1}.`,
+      detailEn: `Invariants verified and ranking updated. Preparing Round ${roundId + 1}.`,
       actorId: 'SYSTEM',
       createdAt,
     });
@@ -6063,6 +6242,8 @@ export function buildRoleSessionView(
     myIsSpectator,
   };
 
+  const lang: AppLanguage = session.rules?.language === 'en' ? 'en' : 'es';
+
   if (viewer.role === 'TEAM' && viewer.companyId) {
     const cid = viewer.companyId;
     view.teamOffers = session.offers.filter(
@@ -6081,10 +6262,10 @@ export function buildRoleSessionView(
           q.companyId === cid &&
           (q.roundId === session.currentRoundId || q.status === 'WON_AWAITING_CODE')
       )
-      .map(toPublicServerQuiz);
+      .map((q) => toPublicServerQuiz(q, lang));
     view.teamBankDilemmas = (session.bankInvoiceDilemmas ?? [])
       .filter((d) => d.companyId === cid && d.roundId === session.currentRoundId)
-      .map(toPublicBankDilemma);
+      .map((d) => toPublicBankDilemma(d, lang));
     // Strict secrecy: teams ONLY see fines actually issued by Police, NEVER unfined detections!
     view.teamPoliceFines = (session.policeAlerts ?? []).filter(
       (a) => a.companyId === cid && a.status === 'FINED'
@@ -6104,10 +6285,10 @@ export function buildRoleSessionView(
     view.policeAlerts = session.policeAlerts ?? [];
     view.teamServerQuizzes = (session.serverQuizChallenges ?? [])
       .filter((q) => q.roundId === session.currentRoundId || q.status === 'WON_AWAITING_CODE')
-      .map(toPublicServerQuiz);
+      .map((q) => toPublicServerQuiz(q, lang));
     view.teamBankDilemmas = (session.bankInvoiceDilemmas ?? [])
       .filter((d) => d.roundId === session.currentRoundId)
-      .map(toPublicBankDilemma);
+      .map((d) => toPublicBankDilemma(d, lang));
     view.usedServerCodesCount = (session.usedServerCodes ?? []).length;
     view.usedProductCodesCount = (session.usedProductCodes ?? []).length;
     view.journalEntries = session.journalEntries.slice(-200);

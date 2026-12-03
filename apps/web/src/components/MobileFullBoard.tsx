@@ -5,10 +5,10 @@ import {
   COMPANY_IDS,
   CompanyId,
   PublicSessionView,
-  formatMC,
   getBoardLayoutMetrics,
 } from '@meritum/protocol';
 import { withBase } from '../basePath.js';
+import { useI18n } from '../i18n.js';
 import { getTileGridCoords } from './Board2D.js';
 import { CompanyLogo } from './CompanyLogo.js';
 import { deriveProductTileVisualState } from './tileTextures.js';
@@ -33,6 +33,7 @@ export const MobileFullBoard: React.FC<MobileFullBoardProps> = ({
   onClose,
   onSelectActiveProduct,
 }) => {
+  const { tr, tPhaseShort, tTileName, tMc } = useI18n();
   const tileCount = view.tiles.length;
   const { gridSize } = getBoardLayoutMetrics(tileCount);
   const myPos = view.teams[myCompanyId]?.position ?? 0;
@@ -123,11 +124,11 @@ export const MobileFullBoard: React.FC<MobileFullBoardProps> = ({
               : '#a855f7';
       const shortLabel =
         tile.type === 'START'
-          ? 'GO'
+          ? tr('INI', 'GO')
           : tile.type === 'FISCAL_AUDIT'
-            ? 'GOB'
+            ? tr('GOB', 'GOV')
             : tile.type === 'CAPITAL_MARKET'
-              ? 'BANK'
+              ? tr('BNC', 'BANK')
               : 'MKT';
 
       return (
@@ -145,7 +146,7 @@ export const MobileFullBoard: React.FC<MobileFullBoardProps> = ({
           className={`relative flex h-full w-full flex-col items-center justify-center rounded-[4px] border p-0 overflow-hidden transition-transform ${
             isSelected ? 'z-30 scale-[1.15] ring-2 ring-cyan-300' : hasMyToken ? 'z-20 ring-2 ring-amber-400' : ''
           }`}
-          title={`#${tile.index} ${tile.name}`}
+          title={`#${tile.index} ${tTileName(tile)}`}
         >
           <span
             style={{ color: accent }}
@@ -284,10 +285,10 @@ export const MobileFullBoard: React.FC<MobileFullBoardProps> = ({
       <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="font-display text-xs font-black tracking-wide text-cyan-400 truncate">
-            🗺 MESA COMPLETA ({tileCount})
+            🗺 {tr('MESA COMPLETA', 'FULL BOARD')} ({tileCount})
           </span>
           <span className="rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 font-mono-num text-[9px] font-black text-amber-300 shrink-0">
-            TÚ #{myPos}
+            {tr('TÚ', 'YOU')} #{myPos}
           </span>
         </div>
         <button
@@ -296,7 +297,7 @@ export const MobileFullBoard: React.FC<MobileFullBoardProps> = ({
           onClick={onClose}
           className="btn-secondary text-[11px] py-1 px-2.5 shrink-0"
         >
-          ✕ Cerrar
+          ✕ {tr('Cerrar', 'Close')}
         </button>
       </div>
 
@@ -339,7 +340,7 @@ export const MobileFullBoard: React.FC<MobileFullBoardProps> = ({
                     MERITUM
                   </div>
                   <div className="font-mono-num text-[8px] font-bold text-sky-400">
-                    R{view.currentRoundId} • {view.phase}
+                    R{view.currentRoundId} • {tPhaseShort(view.phase)}
                   </div>
                 </div>
               </div>
@@ -350,11 +351,11 @@ export const MobileFullBoard: React.FC<MobileFullBoardProps> = ({
                   onClick={() => setSelectedTileIdx(myPos)}
                   className="rounded-md border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 text-[8px] font-black text-amber-300"
                 >
-                  🎯 Mi Ficha (#{myPos})
+                  🎯 {tr('Mi Ficha', 'My Token')} (#{myPos})
                 </button>
               ) : (
                 <span className="rounded-md bg-amber-400/20 border border-amber-400/50 px-1.5 py-0.5 text-[8px] font-black text-amber-300">
-                  📍 Tu Casilla
+                  📍 {tr('Tu Casilla', 'Your Tile')}
                 </span>
               )}
             </div>
@@ -367,19 +368,28 @@ export const MobileFullBoard: React.FC<MobileFullBoardProps> = ({
               {isSelectedCorner ? (
                 <>
                   <div className="font-mono-num text-[9px] font-bold text-slate-400">
-                    ESQUINA #{selectedTile.index}
+                    {tr('ESQUINA', 'CORNER')} #{selectedTile.index}
                   </div>
                   <div className="font-display mt-0.5 text-sm font-black text-cyan-300">
-                    {selectedTile.name}
+                    {tTileName(selectedTile)}
                   </div>
                   <div className="mt-1 rounded-md bg-slate-950/80 px-2 py-0.5 font-mono-num text-[10px] font-black text-white">
                     {selectedTile.type === 'START'
-                      ? `Bono de vuelta: +${formatMC(view.rules.lapBonusCents)}`
+                      ? `${tr('Bono de vuelta', 'Lap bonus')}: +${tMc(view.rules.lapBonusCents)}`
                       : selectedTile.type === 'FISCAL_AUDIT'
-                        ? 'Gobierno: carta de decisión ética o no ética (ganar o perder MC)'
+                        ? tr(
+                            'Gobierno: carta de decisión ética o no ética (ganar o perder MC)',
+                            'Government: ethical or unethical decision card (gain or lose MC)'
+                          )
                         : selectedTile.type === 'CAPITAL_MARKET'
-                          ? 'Bank: decisión ante pago de factura corporativa'
-                          : 'Market: carta de decisión ética o no ética (ganar o perder MC)'}
+                          ? tr(
+                              'Banca: decisión ante pago de factura corporativa',
+                              'Bank: corporate invoice payment decision'
+                            )
+                          : tr(
+                              'Market: carta de decisión ética o no ética (ganar o perder MC)',
+                              'Market: ethical or unethical decision card (gain or lose MC)'
+                            )}
                   </div>
                 </>
               ) : (
@@ -406,10 +416,10 @@ export const MobileFullBoard: React.FC<MobileFullBoardProps> = ({
                       }`}
                     >
                       {selectedIsActive
-                        ? 'ACTIVO'
+                        ? tr('ACTIVO', 'ACTIVE')
                         : selectedIsPending
-                          ? 'ACTIVA EN R+1'
-                          : 'SIN ACTIVAR'}
+                          ? tr('ACTIVA EN R+1', 'ACTIVE IN R+1')
+                          : tr('SIN ACTIVAR', 'INACTIVE')}
                     </span>
                   </div>
 
@@ -439,15 +449,19 @@ export const MobileFullBoard: React.FC<MobileFullBoardProps> = ({
                   {selectedPState && (
                     <div className="mt-1.5 grid w-full grid-cols-3 gap-1 font-mono-num text-[9px]">
                       <div className="rounded bg-slate-950/90 px-1 py-0.5">
-                        <div className="text-[7px] font-sans text-slate-400">Precio</div>
+                        <div className="text-[7px] font-sans text-slate-400">
+                          {tr('Precio', 'Price')}
+                        </div>
                         <div className="font-extrabold text-white">
-                          {formatMC(selectedPState.priceCents)}
+                          {tMc(selectedPState.priceCents)}
                         </div>
                       </div>
                       <div className="rounded bg-slate-950/90 px-1 py-0.5">
-                        <div className="text-[7px] font-sans text-slate-400">Renta</div>
+                        <div className="text-[7px] font-sans text-slate-400">
+                          {tr('Renta', 'Rent')}
+                        </div>
                         <div className="font-extrabold text-emerald-300">
-                          {formatMC(
+                          {tMc(
                             selectedIsActive
                               ? selectedPState.effectiveRentCents
                               : selectedPState.nextRoundRentCents
@@ -455,7 +469,9 @@ export const MobileFullBoard: React.FC<MobileFullBoardProps> = ({
                         </div>
                       </div>
                       <div className="rounded bg-slate-950/90 px-1 py-0.5">
-                        <div className="text-[7px] font-sans text-slate-400">Servidores</div>
+                        <div className="text-[7px] font-sans text-slate-400">
+                          {tr('Servidores', 'Servers')}
+                        </div>
                         <div className="font-extrabold text-cyan-300">
                           {selectedPState.serversActive + selectedPState.serversPending}/
                           {view.rules.maxServersPerProduct}
@@ -492,7 +508,7 @@ export const MobileFullBoard: React.FC<MobileFullBoardProps> = ({
                       onClick={() => onSelectActiveProduct(selectedTile.index)}
                       className="btn-primary mt-1.5 w-full py-1 text-[10px] font-black"
                     >
-                      🤝 Ofertar 25% en Bolsa
+                      🤝 {tr('Ofertar 25% en Bolsa', 'Offer 25% on Market')}
                     </button>
                   )}
                 </>
@@ -529,7 +545,10 @@ export const MobileFullBoard: React.FC<MobileFullBoardProps> = ({
                 </div>
               ) : (
                 <div className="text-[8px] text-slate-400">
-                  Toca cualquier casilla del perímetro para inspeccionar
+                  {tr(
+                    'Toca cualquier casilla del perímetro para inspeccionar',
+                    'Tap any perimeter tile to inspect'
+                  )}
                 </div>
               )}
             </div>
@@ -541,9 +560,12 @@ export const MobileFullBoard: React.FC<MobileFullBoardProps> = ({
       <div className="shrink-0 pt-1.5 [@media(max-height:540px)]:hidden">
         <div className="mb-1 flex items-center justify-between text-[9px] text-slate-400">
           <span className="font-bold uppercase tracking-wider text-cyan-300">
-            Posición de las 12 Empresas (toca para ubicar)
+            {tr(
+              'Posición de las 12 Empresas (toca para ubicar)',
+              'Positions of all 12 Companies (tap to locate)'
+            )}
           </span>
-          <span className="font-mono-num">🟡 = Tu ficha</span>
+          <span className="font-mono-num">🟡 = {tr('Tu ficha', 'Your token')}</span>
         </div>
         <div className="grid grid-cols-4 gap-1">
           {COMPANY_IDS.map((cid) => {

@@ -13,7 +13,10 @@ import {
 import {
   BANK_EVASION_DETECTION_PROBABILITY,
   BANK_INVOICE_SCENARIOS,
+  GOVERNMENT_DILEMMA_SCENARIOS,
+  MARKET_DILEMMA_SCENARIOS,
   SERVER_QUIZ_BANK,
+  SERVER_QUIZ_BANK_EN,
   activateWonProductWithCode,
   archivePoliceAlert,
   buildRoleSessionView,
@@ -2654,6 +2657,110 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
     closeCurrentRound(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'pol_close_1' });
     expect(unethicalAlert.status).toBe('OPEN');
 
+    verifySessionInvariants(session);
+  });
+
+  it('36. Full ES/EN i18n coverage: all 192 quiz questions, all 24 corner dilemma cards, and live language switching in buildRoleSessionView', () => {
+    // 1) Verify every single one of the 192 quiz questions has a matching English translation with 4 options
+    const allQuizQuestions = Object.values(SERVER_QUIZ_BANK).flat();
+    expect(allQuizQuestions.length).toBe(192);
+    for (const q of allQuizQuestions) {
+      const en = SERVER_QUIZ_BANK_EN[q.id];
+      expect(en, `Missing English translation for quiz id: ${q.id}`).toBeDefined();
+      expect(en.question.trim().length).toBeGreaterThan(5);
+      expect(en.options.length).toBe(4);
+      for (const opt of en.options) {
+        expect(opt.trim().length).toBeGreaterThan(0);
+      }
+      expect(en.explanation.trim().length).toBeGreaterThan(5);
+    }
+
+    // 2) Verify all 24 corner dilemma cards have full English translations
+    const allDilemmas = [
+      ...BANK_INVOICE_SCENARIOS,
+      ...GOVERNMENT_DILEMMA_SCENARIOS,
+      ...MARKET_DILEMMA_SCENARIOS,
+    ];
+    expect(allDilemmas.length).toBe(24);
+    for (const tpl of allDilemmas) {
+      expect(tpl.invoiceTitleEn.trim().length).toBeGreaterThan(3);
+      expect(tpl.promptEn.trim().length).toBeGreaterThan(10);
+      expect(tpl.ethicalOptionLabelEn.trim().length).toBeGreaterThan(5);
+      expect(tpl.unethicalOptionLabelEn.trim().length).toBeGreaterThan(5);
+    }
+
+    // 3) Create session in Spanish, trigger an active quiz + Government dilemma, then switch live to English mid-round!
+    const session = createGameSession({ id: 'ses_i18n_live', joinCode: 'I18N26' });
+    expect(session.rules.language).toBe('es');
+    // Place OPENAI on tile 37 (roll 2 -> tile 39 Government) and NVIDIA on tile 1 (roll 2 -> tile 3 CUDA) before round snapshot
+    session.teams.OPENAI.position = 37;
+    session.teams.NVIDIA.position = 1;
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'i18n_r1' });
+    for (const cid of COMPANY_IDS) {
+      submitTeamRoll(session, cid, {
+        role: 'TEAM',
+        actorId: cid,
+        requestId: `i18n_roll_${cid}`,
+        rng: () => [1, 1],
+      });
+    }
+    openInvestPhase(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'i18n_inv' });
+
+    const quizAckEs = startProductQuizChallenge(
+      session,
+      { companyId: 'NVIDIA', tileIndex: 3 },
+      { role: 'TEAM', actorId: 'NVIDIA', requestId: 'i18n_quiz_nvda' }
+    );
+    expect(quizAckEs.ok).toBe(true);
+    const nvdaViewEs = buildRoleSessionView(session, { role: 'TEAM', companyId: 'NVIDIA' });
+    const oaiViewEs = buildRoleSessionView(session, { role: 'TEAM', companyId: 'OPENAI' });
+    const quizEs = nvdaViewEs.teamServerQuizzes?.[0];
+    const dilEs = oaiViewEs.teamBankDilemmas?.[0];
+    expect(quizEs).toBeDefined();
+    expect(dilEs).toBeDefined();
+
+    // Admin switches language live to English during INVEST (immediateKeys applies immediately!)
+    const langAck = updateSessionRules(
+      session,
+      { language: 'en' },
+      'Switch event to English',
+      { role: 'ADMIN', actorId: 'ADMIN', requestId: 'i18n_switch_en' }
+    );
+    expect(langAck.ok).toBe(true);
+    expect(session.rules.language).toBe('en');
+
+    // Already-open quiz AND already-open dilemma immediately localize to English in buildRoleSessionView!
+    const nvdaViewEn = buildRoleSessionView(session, { role: 'TEAM', companyId: 'NVIDIA' });
+    const oaiViewEn = buildRoleSessionView(session, { role: 'TEAM', companyId: 'OPENAI' });
+    const quizEn = nvdaViewEn.teamServerQuizzes?.[0];
+    const dilEn = oaiViewEn.teamBankDilemmas?.[0];
+    expect(quizEn?.question).not.toBe(quizEs?.question);
+    expect(quizEn?.question).toBe(SERVER_QUIZ_BANK_EN[quizEs!.questionId].question);
+    expect(dilEn?.invoiceTitle).not.toBe(dilEs?.invoiceTitle);
+    expect(dilEn?.prompt).not.toBe(dilEs?.prompt);
+
+    // Resolving unethical option caught creates bilingual PoliceAlert (title + titleEn, detail + detailEn) & English outcomeMessage
+    const resolveEn = resolveBankInvoiceDilemma(
+      session,
+      { companyId: 'OPENAI', dilemmaId: dilEs!.id, decision: 'EVADE_UNETHICAL' },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'i18n_dil_res', bankAuditRng: () => 0.05 }
+    );
+    expect(resolveEn.ok).toBe(true);
+    expect(resolveEn.data?.caught).toBe(true);
+    expect(resolveEn.data?.dilemma.outcomeMessage).toContain('Government');
+    const polAlert = session.policeAlerts[0];
+    expect(polAlert?.titleEn).toContain('Failed Unethical Option');
+    expect(polAlert?.detailEn).toContain('OpenAI');
+
+    // Switching back to Spanish restores Spanish text live
+    updateSessionRules(
+      session,
+      { language: 'es' },
+      'Volver a Español',
+      { role: 'ADMIN', actorId: 'ADMIN', requestId: 'i18n_switch_es' }
+    );
+    const nvdaViewEsAgain = buildRoleSessionView(session, { role: 'TEAM', companyId: 'NVIDIA' });
+    expect(nvdaViewEsAgain.teamServerQuizzes?.[0].question).toBe(quizEs?.question);
     verifySessionInvariants(session);
   });
 });

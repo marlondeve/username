@@ -5,10 +5,10 @@ import {
   COMPANIES,
   COMPANY_IDS,
   PublicSessionView,
-  formatMC,
   getBoardLayoutMetrics,
 } from '@meritum/protocol';
 import { withBase } from '../basePath.js';
+import { useI18n } from '../i18n.js';
 import { CompanyLogo } from './CompanyLogo.js';
 import { deriveProductTileVisualState } from './tileTextures.js';
 
@@ -51,6 +51,7 @@ export const Board2D: React.FC<Board2DProps> = ({
   onSelectTile,
   compact = false,
 }) => {
+  const { isEn, tr, tPhase, tTileName, tMc } = useI18n();
   const tileCount = view.tiles.length;
   const { gridSize } = getBoardLayoutMetrics(tileCount);
   const isDense = gridSize > 8;
@@ -80,12 +81,12 @@ export const Board2D: React.FC<Board2DProps> = ({
     // Dynamic corner readout strictly from live server RuleConfig (never hardcoded)
     const cornerTag =
       tile.type === 'START'
-        ? `+${formatMC(view.rules.lapBonusCents)}`
+        ? `+${tMc(view.rules.lapBonusCents)}`
         : tile.type === 'FISCAL_AUDIT'
-          ? 'CARTA'
+          ? tr('CARTA', 'CARD')
           : tile.type === 'CAPITAL_MARKET'
-            ? 'FACT'
-            : 'CARTA';
+            ? tr('FACT', 'INV')
+            : tr('CARTA', 'CARD');
 
     if (isCorner) {
       const cornerAccent =
@@ -125,15 +126,15 @@ export const Board2D: React.FC<Board2DProps> = ({
           </div>
 
           <div
-            className={`font-display font-black leading-none text-white text-center ${isDense ? 'text-[9px]' : ''
+            className={`font-display font-black leading-none text-white text-center truncate px-0.5 ${isDense ? (tile.type === 'FISCAL_AUDIT' && isEn ? 'text-[7px]' : 'text-[9px]') : ''
               }`}
           >
             {tile.type === 'START'
-              ? 'START'
+              ? tr('INICIO', 'START')
               : tile.type === 'FISCAL_AUDIT'
-                ? 'GOBIERNO'
+                ? tr('GOBIERNO', 'GOVERNMENT')
                 : tile.type === 'CAPITAL_MARKET'
-                  ? 'BANK'
+                  ? tr('BANCA', 'BANK')
                   : 'MARKET'}
           </div>
 
@@ -153,7 +154,7 @@ export const Board2D: React.FC<Board2DProps> = ({
             </div>
           ) : (
             <div className="text-center text-[6px] font-semibold text-slate-400 truncate">
-              {tile.name}
+              {tTileName(tile)}
             </div>
           )}
         </div>
@@ -214,7 +215,10 @@ export const Board2D: React.FC<Board2DProps> = ({
           </span>
           {pState && (pState.serversActive > 0 || pState.serversPending > 0) && (
             <span
-              title={`Servidores activos: ${pState.serversActive}, pendientes próxima ronda: ${pState.serversPending}`}
+              title={tr(
+                `Servidores activos: ${pState.serversActive}, pendientes próxima ronda: ${pState.serversPending}`,
+                `Active servers: ${pState.serversActive}, pending next round: ${pState.serversPending}`
+              )}
               className={`absolute right-0 top-0 font-mono-num rounded px-0.5 text-[6px] font-extrabold leading-tight ${pState.serversPending > 0
                 ? 'bg-sky-900 text-sky-200'
                 : 'bg-slate-900 text-white'
@@ -240,16 +244,16 @@ export const Board2D: React.FC<Board2DProps> = ({
           <div className="text-center font-mono-num leading-none">
             {isActiveNow ? (
               <span className="inline-block rounded bg-emerald-700 px-1 py-[1px] text-[7px] font-extrabold text-white">
-                R:{formatMC(pState.effectiveRentCents, false)} MC
+                R:{tMc(pState.effectiveRentCents, false)} MC
                 {pState.serversPending > 0 ? '*' : ''}
               </span>
             ) : isPendingAct ? (
               <span className="inline-block rounded bg-slate-900 px-1 py-[1px] text-[6.5px] font-extrabold text-sky-300">
-                R+1:{formatMC(pState.nextRoundRentCents, false)} MC
+                R+1:{tMc(pState.nextRoundRentCents, false)} MC
               </span>
             ) : (
               <span className="inline-block rounded bg-slate-200 px-1 py-[1px] text-[7px] font-bold text-slate-800">
-                {formatMC(pState.priceCents)}
+                {tMc(pState.priceCents)}
               </span>
             )}
           </div>
@@ -258,7 +262,10 @@ export const Board2D: React.FC<Board2DProps> = ({
         {/* 4 Independent 25% Share Blocks */}
         <div
           className="grid grid-cols-4 gap-[1px]"
-          title="Titulares de los 4 bloques económicos del 25%"
+          title={tr(
+            'Titulares de los 4 bloques económicos del 25%',
+            'Owners of the four 25% equity blocks'
+          )}
         >
           {[0, 1, 2, 3].map((slot) => {
             const blk = pState?.blocks[slot];
@@ -273,8 +280,12 @@ export const Board2D: React.FC<Board2DProps> = ({
                     borderColor: blk.pendingNextRound ? '#0284c7' : '#0f172a',
                   }}
                   className={`${isDense ? 'h-1' : 'h-1.5'} rounded-[2px] border`}
-                  title={`Bloque #${blk.blockIndex + 1} (25%): ${COMPANIES[blk.ownerCompanyId].name}${blk.pendingNextRound ? ' (efectivo próxima ronda)' : ''
-                    }`}
+                  title={tr(
+                    `Bloque #${blk.blockIndex + 1} (25%): ${COMPANIES[blk.ownerCompanyId].name}${blk.pendingNextRound ? ' (efectivo próxima ronda)' : ''
+                    }`,
+                    `Block #${blk.blockIndex + 1} (25%): ${COMPANIES[blk.ownerCompanyId].name}${blk.pendingNextRound ? ' (effective next round)' : ''
+                    }`
+                  )}
                 />
               );
             }
@@ -339,25 +350,25 @@ export const Board2D: React.FC<Board2DProps> = ({
             data-testid="board-2d-zone-3"
             className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded-full border border-blue-500/75 bg-slate-950/90 px-3 py-0.5 font-display text-[9px] font-extrabold tracking-widest text-sky-100 shadow"
           >
-            ▲ PRODUCTOS 3 ▲
+            ▲ {tr('PRODUCTOS', 'PRODUCTS')} 3 ▲
           </span>
           <span
             data-testid="board-2d-zone-1"
             className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full border border-blue-500/75 bg-slate-950/90 px-3 py-0.5 font-display text-[9px] font-extrabold tracking-widest text-sky-100 shadow"
           >
-            ▼ PRODUCTOS 1 ▼
+            ▼ {tr('PRODUCTOS', 'PRODUCTS')} 1 ▼
           </span>
           <span
             data-testid="board-2d-zone-4"
             className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 -rotate-90 origin-center whitespace-nowrap rounded-full border border-blue-500/75 bg-slate-950/90 px-3 py-0.5 font-display text-[9px] font-extrabold tracking-widest text-sky-100 shadow"
           >
-            ▲ PRODUCTOS 4 ▲
+            ▲ {tr('PRODUCTOS', 'PRODUCTS')} 4 ▲
           </span>
           <span
             data-testid="board-2d-zone-2"
             className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rotate-90 origin-center whitespace-nowrap rounded-full border border-blue-500/75 bg-slate-950/90 px-3 py-0.5 font-display text-[9px] font-extrabold tracking-widest text-sky-100 shadow"
           >
-            ▲ PRODUCTOS 2 ▲
+            ▲ {tr('PRODUCTOS', 'PRODUCTS')} 2 ▲
           </span>
 
           <img
@@ -372,11 +383,12 @@ export const Board2D: React.FC<Board2DProps> = ({
             } object-contain drop-shadow-[0_0_22px_rgba(56,189,248,0.45)]`}
           />
           <div className="mt-1.5 text-xs text-slate-300">
-            Ronda <strong className="text-white">{view.currentRoundId}</strong> /{' '}
-            {view.rules.maxRounds} • Fase{' '}
-            <strong className="text-amber-300">{view.phase}</strong> •{' '}
+            {tr('Ronda', 'Round')} <strong className="text-white">{view.currentRoundId}</strong> /{' '}
+            {view.rules.maxRounds} • {tr('Fase', 'Phase')}{' '}
+            <strong className="text-amber-300">{tPhase(view.phase)}</strong> •{' '}
             <span className="text-sky-300">
-              {COMPANY_IDS.length} Corporaciones • {tileCount} Casillas
+              {COMPANY_IDS.length} {tr('Corporaciones', 'Corporations')} • {tileCount}{' '}
+              {tr('Casillas', 'Tiles')}
             </span>
           </div>
 
@@ -411,12 +423,12 @@ export const Board2D: React.FC<Board2DProps> = ({
           {view.currentRound?.settlementTransfers &&
             view.currentRound.settlementTransfers.length > 0 && (
               <div className="mt-2.5 max-h-28 w-full max-w-lg overflow-y-auto rounded bg-slate-900/70 p-2 text-left text-[10px] text-slate-300">
-                {view.currentRound.settlementTransfers.map((tr, i) => (
+                {view.currentRound.settlementTransfers.map((transfer, i) => (
                   <div
                     key={i}
                     className="truncate py-0.5 border-b border-slate-800/70 last:border-none"
                   >
-                    • {tr.description}
+                    • {transfer.description}
                   </div>
                 ))}
               </div>

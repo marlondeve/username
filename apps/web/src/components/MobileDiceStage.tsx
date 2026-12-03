@@ -1,4 +1,5 @@
 import React from 'react';
+import { useI18n } from '../i18n.js';
 
 export type MobileDiceStatus = 'IDLE' | 'ROLLING' | 'LANDED';
 
@@ -239,6 +240,7 @@ export const MobileDiceStage: React.FC<MobileDiceStageProps> = ({
   accentColor,
   compact = false,
 }) => {
+  const { tr } = useI18n();
   const sizePx = compact ? 44 : 54;
   const total = die1 + die2;
 
@@ -298,7 +300,7 @@ export const MobileDiceStage: React.FC<MobileDiceStageProps> = ({
       <div className="relative z-10 mt-1.5 flex items-center justify-center gap-2">
         {status === 'IDLE' && (
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
-            Dados 2D6 listos para lanzar
+            {tr('Dados 2D6 listos para lanzar', '2D6 dice ready to roll')}
           </span>
         )}
         {status === 'ROLLING' && (
@@ -306,7 +308,7 @@ export const MobileDiceStage: React.FC<MobileDiceStageProps> = ({
             data-testid="mobile-dice-rolling-badge"
             className="animate-pulse rounded-full border border-cyan-400/60 bg-cyan-500/20 px-2.5 py-0.5 font-display text-[10px] font-black uppercase tracking-wider text-cyan-200"
           >
-            🎲 Lanzando dados...
+            🎲 {tr('Lanzando dados...', 'Rolling dice...')}
           </span>
         )}
         {status === 'LANDED' && (
@@ -319,7 +321,7 @@ export const MobileDiceStage: React.FC<MobileDiceStageProps> = ({
             </span>
             <span className="text-slate-500">=</span>
             <span className="font-mono-num text-xs font-black text-amber-300">
-              +{total} CASILLAS
+              +{total} {tr('CASILLAS', 'TILES')}
             </span>
           </div>
         )}

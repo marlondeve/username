@@ -5,7 +5,6 @@ import {
   COMPANY_IDS,
   QrConfig,
   formatGameCountdown,
-  formatMC,
   normalizeQrConfig,
 } from '@meritum/protocol';
 import { useGameSocket } from '../useGameSocket.js';
@@ -14,6 +13,7 @@ import { Board2D } from '../components/Board2D.js';
 import { CompanyLogo } from '../components/CompanyLogo.js';
 import { soundFX } from '../sound.js';
 import { APP_BASE_PATH, withBase } from '../basePath.js';
+import { useI18n } from '../i18n.js';
 
 interface QrPayload {
   ok: boolean;
@@ -27,6 +27,7 @@ interface QrPayload {
 }
 
 export const DisplayPage: React.FC = () => {
+  const { isEn, tr, tPhase, tPhaseShort, tTileName, tMc, tQrTitle, tQrSubtitle } = useI18n();
   const [searchParams] = useSearchParams();
   const initialSession = searchParams.get('session') || undefined;
 
@@ -98,7 +99,7 @@ export const DisplayPage: React.FC = () => {
             MERITUM MARKET CONQUERORS
           </div>
           <div className="mt-2 text-sm text-slate-400">
-            Sincronizando pantalla de evento...
+            {tr('Sincronizando pantalla de evento...', 'Syncing event display...')}
           </div>
         </div>
       </div>
@@ -113,6 +114,8 @@ export const DisplayPage: React.FC = () => {
 
   const topThree = sessionView.ranking.slice(0, 3);
   const restRanking = sessionView.ranking.slice(3);
+  const localizedQrTitle = tQrTitle(qrConfig.title);
+  const localizedQrSubtitle = tQrSubtitle(qrConfig.subtitle);
 
   return (
     <div
@@ -130,11 +133,11 @@ export const DisplayPage: React.FC = () => {
               data-testid="demo-mode-badge"
               className="rounded-full bg-amber-500/20 border border-amber-400/60 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-300"
             >
-              MODO DEMO AISLADO
+              {tr('MODO DEMO AISLADO', 'ISOLATED DEMO MODE')}
             </span>
           )}
           <span className="rounded bg-slate-800/90 px-2 py-1 font-mono-num text-xs font-bold text-slate-300">
-            SALA: <strong className="text-white">{sessionView.joinCode}</strong>
+            {tr('SALA', 'ROOM')}: <strong className="text-white">{sessionView.joinCode}</strong>
           </span>
         </div>
 
@@ -142,7 +145,7 @@ export const DisplayPage: React.FC = () => {
         <div className="flex items-center gap-4">
           <div className="text-center">
             <span className="text-[10px] uppercase tracking-wider text-slate-400">
-              Ronda Actual
+              {tr('Ronda Actual', 'Current Round')}
             </span>
             <div
               data-testid="display-round"
@@ -154,19 +157,21 @@ export const DisplayPage: React.FC = () => {
 
           <div className="rounded-lg border border-cyan-500/30 bg-cyan-950/40 px-3.5 py-1 text-center">
             <div className="text-[9px] font-bold uppercase tracking-widest text-cyan-300">
-              Fase del Motor
+              {tr('Fase del Motor', 'Game Phase')}
             </div>
             <div
               data-testid="display-phase"
               className="font-display text-sm font-extrabold text-white"
             >
-              {sessionView.paused ? `⏸ PAUSA (${sessionView.phase})` : sessionView.phase}
+              {sessionView.paused
+                ? `⏸ ${tr('PAUSA', 'PAUSED')} (${tPhaseShort(sessionView.phase)})`
+                : tPhaseShort(sessionView.phase)}
             </div>
           </div>
 
           <div className="min-w-[82px] rounded-lg border border-amber-500/40 bg-slate-900/90 px-3 py-1 text-center">
             <div className="text-[9px] font-bold uppercase text-amber-300">
-              Reloj
+              {tr('Reloj', 'Clock')}
             </div>
             <div
               data-testid="display-timer"
@@ -180,10 +185,13 @@ export const DisplayPage: React.FC = () => {
 
           <div
             className="min-w-[108px] rounded-lg border border-emerald-500/55 bg-emerald-950/35 px-3 py-1 text-center shadow-sm shadow-emerald-950/50"
-            title="Contador regresivo global de 1 hora y 30 minutos (se activa al iniciar la partida)"
+            title={tr(
+              'Contador regresivo global de 1 hora y 30 minutos (se activa al iniciar la partida)',
+              'Global 1 hour 30 minute countdown (starts when the match begins)'
+            )}
           >
             <div className="text-[9px] font-bold uppercase text-emerald-300">
-              Tiempo Total
+              {tr('Tiempo Total', 'Total Time')}
             </div>
             <div
               data-testid="display-game-timer"
@@ -209,7 +217,7 @@ export const DisplayPage: React.FC = () => {
                     backgroundColor: rolled ? `${comp.color}28` : 'rgba(15,23,42,0.85)',
                   }}
                   className="flex items-center gap-1 rounded border px-1 py-0.5 text-[9px] font-extrabold"
-                  title={`${comp.name}: ${rolled ? 'Dados lanzados' : 'Pendiente de tirar'}`}
+                  title={`${comp.name}: ${rolled ? tr('Dados lanzados', 'Dice rolled') : tr('Pendiente de tirar', 'Pending roll')}`}
                 >
                   <CompanyLogo companyId={cid} size="xs" />
                   <span>{rolled ? '✓' : '⏳'}</span>
@@ -222,7 +230,7 @@ export const DisplayPage: React.FC = () => {
             data-testid="display-mute-toggle"
             onClick={() => setLocalMuted((m) => !m)}
             className="btn-secondary text-xs py-1 px-2"
-            title="Activar / Silenciar efectos de sonido"
+            title={tr('Activar / Silenciar efectos de sonido', 'Mute / Unmute sound effects')}
           >
             {isMuted ? '🔇' : '🔊'}
           </button>
@@ -231,7 +239,7 @@ export const DisplayPage: React.FC = () => {
             data-testid="display-fallback-2d-toggle"
             onClick={() => setLocalFallback2D((v) => !v)}
             className="btn-secondary text-xs py-1 px-2"
-            title="Alternar vista 3D / 2D de contingencia"
+            title={tr('Alternar vista 3D / 2D de contingencia', 'Toggle 3D / 2D fallback view')}
           >
             {localFallback2D || sessionView.display.fallback2D ? '2D' : '3D'}
           </button>
@@ -239,7 +247,7 @@ export const DisplayPage: React.FC = () => {
           <button
             onClick={toggleFullscreen}
             className="btn-secondary text-xs py-1 px-2"
-            title="Pantalla completa"
+            title={tr('Pantalla completa', 'Fullscreen')}
           >
             ⛶
           </button>
@@ -247,7 +255,11 @@ export const DisplayPage: React.FC = () => {
           <span
             className={`h-2.5 w-2.5 rounded-full ${connected ? 'bg-emerald-400' : 'bg-red-500'
               }`}
-            title={connected ? 'Conectado en tiempo real' : 'Reconectando...'}
+            title={
+              connected
+                ? tr('Conectado en tiempo real', 'Connected in real time')
+                : tr('Reconectando...', 'Reconnecting...')
+            }
           />
         </div>
       </header>
@@ -261,15 +273,19 @@ export const DisplayPage: React.FC = () => {
             className="flex h-full w-full flex-col items-center justify-center p-8 text-center"
           >
             <div className="rounded-full border border-cyan-400/30 bg-cyan-500/10 px-5 py-1 text-xs font-bold uppercase tracking-widest text-cyan-300">
-              Estrategia Financiera Corporativa en Tiempo Real
+              {tr(
+                'Estrategia Financiera Corporativa en Tiempo Real',
+                'Real-Time Corporate Financial Strategy'
+              )}
             </div>
             <h1 className="font-display mt-3 text-4xl font-black tracking-wider text-white drop-shadow-lg">
               MERITUM MARKET CONQUERORS
             </h1>
             <p className="mt-2 max-w-3xl text-sm text-slate-300">
-              Doce corporaciones tecnológicas líderes compiten simultáneamente activando productos,
-              desplegando infraestructura de servidores y negociando derechos económicos del 25%
-              en Meritum Coins (MC).
+              {tr(
+                'Doce corporaciones tecnológicas líderes compiten simultáneamente activando productos, desplegando infraestructura de servidores y negociando derechos económicos del 25% en Meritum Coins (MC).',
+                'Twelve leading technology corporations compete simultaneously by activating products, deploying server infrastructure, and trading 25% economic rights in Meritum Coins (MC).'
+              )}
             </p>
 
             <div className="mt-6 grid grid-cols-4 gap-4 w-full max-w-6xl">
@@ -296,7 +312,7 @@ export const DisplayPage: React.FC = () => {
                         {c.name}
                       </div>
                       <div className="text-[11px] font-mono-num text-slate-400">
-                        Capital: {formatMC(sessionView.rules.initialTeamCapitalCents)}
+                        {tr('Capital', 'Capital')}: {tMc(sessionView.rules.initialTeamCapitalCents)}
                       </div>
                     </div>
                   </div>
@@ -318,14 +334,14 @@ export const DisplayPage: React.FC = () => {
                 data-testid="display-qr-title"
                 className="font-display text-base font-extrabold text-cyan-400"
               >
-                {qrConfig.title}
+                {localizedQrTitle}
               </div>
-              {qrConfig.subtitle && (
+              {localizedQrSubtitle && (
                 <p
                   data-testid="display-qr-subtitle"
                   className="mt-1 text-xs text-slate-300"
                 >
-                  {qrConfig.subtitle}
+                  {localizedQrSubtitle}
                 </p>
               )}
 
@@ -337,7 +353,7 @@ export const DisplayPage: React.FC = () => {
                   <img
                     data-testid="display-qr-image"
                     src={qrInfo.qrDataUrl}
-                    alt={`QR Join ${sessionView.joinCode}`}
+                    alt={tr(`Código QR de acceso ${sessionView.joinCode}`, `QR Join ${sessionView.joinCode}`)}
                     className={
                       qrConfig.displaySize === 'LG'
                         ? 'h-72 w-72'
@@ -348,14 +364,14 @@ export const DisplayPage: React.FC = () => {
                   />
                 ) : (
                   <div className="flex h-56 w-56 items-center justify-center text-slate-900 font-bold">
-                    Generando QR...
+                    {tr('Generando QR...', 'Generating QR...')}
                   </div>
                 )}
               </div>
 
               {qrConfig.showJoinCode && (
                 <div className="mt-4 font-mono-num text-2xl font-black tracking-widest text-amber-400">
-                  CÓDIGO: {sessionView.joinCode}
+                  {tr('CÓDIGO', 'CODE')}: {sessionView.joinCode}
                 </div>
               )}
               {qrConfig.showUrlText && qrInfo?.joinUrl && (
@@ -367,7 +383,10 @@ export const DisplayPage: React.FC = () => {
                 </div>
               )}
               <div className="mt-3 text-[11px] text-slate-400 font-mono-num">
-                {sessionView.participants.length} participantes conectados en {COMPANY_IDS.length} corporaciones
+                {tr(
+                  `${sessionView.participants.length} participantes conectados en ${COMPANY_IDS.length} corporaciones`,
+                  `${sessionView.participants.length} connected participant${sessionView.participants.length === 1 ? '' : 's'} across ${COMPANY_IDS.length} corporations`
+                )}
               </div>
             </div>
 
@@ -402,7 +421,7 @@ export const DisplayPage: React.FC = () => {
                       </div>
                       <span className="shrink-0 rounded-full bg-slate-800 px-2 py-0.5 font-mono-num text-[10px] font-bold text-slate-200">
                         {members.length === 0
-                          ? 'Libre'
+                          ? tr('Libre', 'Open')
                           : members.length === 1
                             ? '★ 1'
                             : `★ 1 · +${members.length - 1} 👁`}
@@ -412,7 +431,10 @@ export const DisplayPage: React.FC = () => {
                     <div className="mt-2 space-y-1">
                       {members.length === 0 ? (
                         <div className="text-[10px] italic text-slate-500">
-                          Esperando operador (1.º en entrar)...
+                          {tr(
+                            'Esperando operador (1.º en entrar)...',
+                            'Waiting for operator (1st to join)...'
+                          )}
                         </div>
                       ) : (
                         <>
@@ -434,7 +456,7 @@ export const DisplayPage: React.FC = () => {
                                     </span>
                                   ) : (
                                     <span className="rounded bg-sky-500/20 px-1 text-[9px] font-bold text-sky-300">
-                                      👁 ESP
+                                      {tr('👁 ESP', '👁 SPEC')}
                                     </span>
                                   )}
                                   <span
@@ -446,7 +468,11 @@ export const DisplayPage: React.FC = () => {
                             ))}
                           {members.length > 2 && (
                             <div className="text-right font-mono-num text-[9px] font-bold text-sky-300">
-                              +{members.length - 2} espectador(es) más
+                              +{members.length - 2}{' '}
+                              {tr(
+                                'espectador(es) más',
+                                members.length - 2 === 1 ? 'more spectator' : 'more spectators'
+                              )}
                             </div>
                           )}
                         </>
@@ -497,7 +523,7 @@ export const DisplayPage: React.FC = () => {
                         <div className="leading-tight">
                           <div className="flex items-center gap-2">
                             <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-300">
-                              🔍 ZOOM EN VIVO
+                              {tr('🔍 ZOOM EN VIVO', '🔍 LIVE ZOOM')}
                             </span>
                             <span className="font-display text-sm font-black text-white">
                               {fc.name}
@@ -510,14 +536,16 @@ export const DisplayPage: React.FC = () => {
                             </span>
                           </div>
                           <div className="mt-0.5 text-xs text-slate-300">
-                            Casilla <strong className="text-cyan-300">#{fTeam.position}</strong> —{' '}
-                            <strong className="text-white">{fTile?.name}</strong> • Efectivo:{' '}
+                            {tr('Casilla', 'Tile')}{' '}
+                            <strong className="text-cyan-300">#{fTeam.position}</strong> —{' '}
+                            <strong className="text-white">{fTile ? tTileName(fTile) : ''}</strong> •{' '}
+                            {tr('Efectivo', 'Cash')}:{' '}
                             <span className="font-mono-num font-bold text-emerald-400">
-                              {formatMC(fTeam.cashCents)}
+                              {tMc(fTeam.cashCents)}
                             </span>
                             {fPeers.length > 0 && (
                               <span className="ml-2 text-amber-300">
-                                (+{fPeers.length} en esta casilla)
+                                (+{fPeers.length} {tr('en esta casilla', 'on this tile')})
                               </span>
                             )}
                           </div>
@@ -535,7 +563,8 @@ export const DisplayPage: React.FC = () => {
                       const r = sessionView.currentRound?.revealedRolls?.[cid];
                       const c = COMPANIES[cid];
                       if (!r) return null;
-                      const destName = sessionView.tiles[r.toPosition]?.name ?? `#${r.toPosition}`;
+                      const destTile = sessionView.tiles[r.toPosition];
+                      const destName = destTile ? tTileName(destTile) : `#${r.toPosition}`;
                       return (
                         <div key={cid} className="flex items-center gap-1.5 text-[10px] min-w-0">
                           <CompanyLogo companyId={cid} size="xs" />
@@ -563,23 +592,25 @@ export const DisplayPage: React.FC = () => {
                 <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm">
                   <div className="glass-panel max-w-lg rounded-2xl p-8 text-center">
                     <div className="font-display text-2xl font-black text-amber-400">
-                      ⏸ PARTIDA EN PAUSA
+                      {tr('⏸ PARTIDA EN PAUSA', '⏸ MATCH PAUSED')}
                     </div>
                     <p className="mt-2 text-sm text-slate-300">
-                      El reloj y las posiciones están congelados de forma segura en la Ronda{' '}
-                      {sessionView.currentRoundId} ({sessionView.phase}).
+                      {tr(
+                        `El reloj y las posiciones están congelados de forma segura en la Ronda ${sessionView.currentRoundId} (${tPhase(sessionView.phase)}).`,
+                        `The clock and positions are safely frozen in Round ${sessionView.currentRoundId} (${tPhase(sessionView.phase)}).`
+                      )}
                     </p>
                     {qrInfo?.qrDataUrl && (
                       <div className="mt-4 flex flex-col items-center">
                         <img
                           src={qrInfo.qrDataUrl}
-                          alt="QR Reconnect"
+                          alt={tr('QR para reconectar', 'QR Reconnect')}
                           style={{ backgroundColor: qrConfig.lightColor }}
                           className="h-36 w-36 rounded-lg p-2"
                         />
                         {qrConfig.showUrlText && (
                           <span className="mt-2 font-mono-num text-xs text-cyan-300">
-                            Reconectar: {qrInfo.joinUrl}
+                            {tr('Reconectar', 'Reconnect')}: {qrInfo.joinUrl}
                           </span>
                         )}
                       </div>
@@ -594,10 +625,10 @@ export const DisplayPage: React.FC = () => {
               <div className="flex flex-col min-h-0">
                 <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
                   <h2 className="font-display text-xs font-extrabold uppercase tracking-wider text-cyan-400">
-                    Ranking de Patrimonio (12 Equipos)
+                    {tr('Ranking de Patrimonio (12 Equipos)', 'Net Worth Ranking (12 Teams)')}
                   </h2>
                   <span className="font-mono-num text-[11px] text-amber-300 font-bold">
-                    Banca: {formatMC(sessionView.bankCashCents)}
+                    {tr('Banca', 'Bank')}: {tMc(sessionView.bankCashCents)}
                   </span>
                 </div>
 
@@ -626,7 +657,7 @@ export const DisplayPage: React.FC = () => {
                             </span>
                             {entry.inDefault && (
                               <span className="rounded bg-red-500/20 px-1 text-[8px] font-extrabold text-red-400">
-                                MORA
+                                {tr('MORA', 'ARREARS')}
                               </span>
                             )}
                           </div>
@@ -634,7 +665,7 @@ export const DisplayPage: React.FC = () => {
                             data-testid={`display-networth-${entry.companyId}`}
                             className="font-mono-num text-xs font-black text-white shrink-0"
                           >
-                            {formatMC(entry.netWorthCents)}
+                            {tMc(entry.netWorthCents)}
                           </div>
                         </div>
 
@@ -652,16 +683,21 @@ export const DisplayPage: React.FC = () => {
                         {/* Compact Financial KPI breakdown */}
                         <div className="mt-1 flex items-center justify-between text-[9px] text-slate-400 font-mono-num">
                           <span>
-                            Ef:<strong className="text-slate-200">{formatMC(entry.cashCents, false)}</strong>
+                            {tr('Ef', 'Cash')}:
+                            <strong className="text-slate-200">{tMc(entry.cashCents, false)}</strong>
                           </span>
                           <span>
-                            Blq:<strong className="text-cyan-300">{entry.shareBlocksCount}</strong>
+                            {tr('Blq', 'Blk')}:
+                            <strong className="text-cyan-300">{entry.shareBlocksCount}</strong>
                           </span>
                           <span>
                             Srv:<strong className="text-emerald-300">{entry.ownServersCount}</strong>
                           </span>
                           <span>
-                            Deuda:<strong className="text-rose-300">{formatMC(entry.pendingDebtsAndLoansCents, false)}</strong>
+                            {tr('Deuda', 'Debt')}:
+                            <strong className="text-rose-300">
+                              {tMc(entry.pendingDebtsAndLoansCents, false)}
+                            </strong>
                           </span>
                         </div>
                       </div>
@@ -673,7 +709,7 @@ export const DisplayPage: React.FC = () => {
               {/* Live Feed of events & settlements */}
               <div className="mt-2.5 h-36 shrink-0 flex flex-col border-t border-slate-800 pt-2">
                 <div className="font-display text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Registro Financiero en Vivo
+                  {tr('Registro Financiero en Vivo', 'Live Financial Feed')}
                 </div>
                 <div className="mt-1.5 flex-1 space-y-1 overflow-y-auto pr-1 text-[11px]">
                   {sessionView.recentEvents
@@ -685,8 +721,12 @@ export const DisplayPage: React.FC = () => {
                         key={ev.id}
                         className="rounded border border-slate-800/80 bg-slate-900/75 px-2 py-1"
                       >
-                        <div className="font-bold text-slate-200 truncate">{ev.title}</div>
-                        <div className="text-[10px] text-slate-400 truncate">{ev.detail}</div>
+                        <div className="font-bold text-slate-200 truncate">
+                          {isEn && ev.titleEn ? ev.titleEn : ev.title}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {isEn && ev.detailEn ? ev.detailEn : ev.detail}
+                        </div>
                       </div>
                     ))}
                 </div>
@@ -702,25 +742,36 @@ export const DisplayPage: React.FC = () => {
             className="flex h-full w-full flex-col justify-center p-6"
           >
             <h2 className="font-display text-center text-2xl font-black text-cyan-400">
-              VALORACIÓN PATRIMONIAL — RONDA {sessionView.currentRoundId}
+              {tr('VALORACIÓN PATRIMONIAL — RONDA', 'NET WORTH VALUATION — ROUND')}{' '}
+              {sessionView.currentRoundId}
             </h2>
             <p className="mt-0.5 text-center text-xs text-slate-400">
-              Patrimonio = Efectivo + Valor Contable Derechos 25% e Infraestructura + Cuentas por
-              Cobrar − Deudas y Préstamos
+              {tr(
+                'Patrimonio = Efectivo + Valor Contable Derechos 25% e Infraestructura + Cuentas por Cobrar − Deudas y Préstamos',
+                'Net Worth = Cash + Book Value of 25% Rights & Infrastructure + Receivables − Debts & Loans'
+              )}
             </p>
 
             <div className="mx-auto mt-4 w-full max-w-6xl overflow-hidden rounded-2xl border border-slate-700/70 bg-slate-900/90 shadow-2xl">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-800 bg-slate-950/90 text-[11px] uppercase text-slate-400">
                   <tr>
-                    <th className="px-4 py-2.5">Puesto</th>
-                    <th className="px-4 py-2.5">Corporación</th>
-                    <th className="px-4 py-2.5 text-right">Efectivo</th>
-                    <th className="px-4 py-2.5 text-right">Derechos 25% + Serv.</th>
-                    <th className="px-4 py-2.5 text-right">Por Cobrar</th>
-                    <th className="px-4 py-2.5 text-right">Deuda / Mora</th>
-                    <th className="px-4 py-2.5 text-right">Renta Neta Acum.</th>
-                    <th className="px-4 py-2.5 text-right">Patrimonio Total</th>
+                    <th className="px-4 py-2.5">{tr('Puesto', 'Rank')}</th>
+                    <th className="px-4 py-2.5">{tr('Corporación', 'Corporation')}</th>
+                    <th className="px-4 py-2.5 text-right">{tr('Efectivo', 'Cash')}</th>
+                    <th className="px-4 py-2.5 text-right">
+                      {tr('Derechos 25% + Serv.', '25% Rights + Srv.')}
+                    </th>
+                    <th className="px-4 py-2.5 text-right">{tr('Por Cobrar', 'Receivables')}</th>
+                    <th className="px-4 py-2.5 text-right">
+                      {tr('Deuda / Mora', 'Debt / Arrears')}
+                    </th>
+                    <th className="px-4 py-2.5 text-right">
+                      {tr('Renta Neta Acum.', 'Cumul. Net Rent')}
+                    </th>
+                    <th className="px-4 py-2.5 text-right">
+                      {tr('Patrimonio Total', 'Total Net Worth')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/80 font-mono-num">
@@ -729,7 +780,7 @@ export const DisplayPage: React.FC = () => {
                     return (
                       <tr key={r.companyId} className="hover:bg-slate-800/40">
                         <td className="px-4 py-2 text-sm font-black text-amber-400">
-                          #{r.rank} {r.tied ? '(Empate)' : ''}
+                          #{r.rank} {r.tied ? tr('(Empate)', '(Tie)') : ''}
                         </td>
                         <td className="px-4 py-2 font-sans font-bold text-white">
                           <div className="flex items-center gap-2">
@@ -744,23 +795,23 @@ export const DisplayPage: React.FC = () => {
                           </div>
                         </td>
                         <td className="px-4 py-2 text-right text-slate-200">
-                          {formatMC(r.cashCents)}
+                          {tMc(r.cashCents)}
                         </td>
                         <td className="px-4 py-2 text-right text-cyan-300">
-                          {formatMC(r.productRightsBookValueCents)} ({r.shareBlocksCount} blq /{' '}
-                          {r.ownServersCount} srv)
+                          {tMc(r.productRightsBookValueCents)} ({r.shareBlocksCount}{' '}
+                          {tr('blq', 'blk')} / {r.ownServersCount} srv)
                         </td>
                         <td className="px-4 py-2 text-right text-emerald-300">
-                          {formatMC(r.recoverableReceivablesCents)}
+                          {tMc(r.recoverableReceivablesCents)}
                         </td>
                         <td className="px-4 py-2 text-right text-rose-400">
-                          {formatMC(r.pendingDebtsAndLoansCents)}
+                          {tMc(r.pendingDebtsAndLoansCents)}
                         </td>
                         <td className="px-4 py-2 text-right text-slate-300">
-                          {formatMC(r.cumulativeNetRentCents)}
+                          {tMc(r.cumulativeNetRentCents)}
                         </td>
                         <td className="px-4 py-2 text-right text-sm font-black text-white">
-                          {formatMC(r.netWorthCents)}
+                          {tMc(r.netWorthCents)}
                         </td>
                       </tr>
                     );
@@ -779,7 +830,7 @@ export const DisplayPage: React.FC = () => {
           >
             <div className="glass-panel max-w-3xl rounded-3xl border-2 border-amber-400/50 p-12">
               <div className="text-xs font-extrabold uppercase tracking-widest text-amber-400">
-                COMUNICADO OFICIAL DEL MERCADO
+                {tr('COMUNICADO OFICIAL DEL MERCADO', 'OFFICIAL MARKET ANNOUNCEMENT')}
               </div>
               <h2 className="font-display mt-4 text-4xl font-black text-white">
                 {sessionView.display.announcementTitle}
@@ -799,10 +850,14 @@ export const DisplayPage: React.FC = () => {
           >
             <div className="text-center">
               <div className="text-xs font-extrabold uppercase tracking-widest text-amber-400">
-                RESULTADO OFICIAL CONGELADO • RONDA {sessionView.currentRoundId}
+                {tr('RESULTADO OFICIAL CONGELADO • RONDA', 'OFFICIAL FROZEN RESULT • ROUND')}{' '}
+                {sessionView.currentRoundId}
               </div>
               <h1 className="font-display mt-1 text-3xl font-black text-white">
-                PODIO FINAL — MERITUM MARKET CONQUERORS
+                {tr(
+                  'PODIO FINAL — MERITUM MARKET CONQUERORS',
+                  'FINAL PODIUM — MERITUM MARKET CONQUERORS'
+                )}
               </h1>
             </div>
 
@@ -811,7 +866,11 @@ export const DisplayPage: React.FC = () => {
               {topThree.map((entry, idx) => {
                 const c = COMPANIES[entry.companyId];
                 const heights = ['min-h-[268px]', 'min-h-[244px]', 'min-h-[228px]'];
-                const medals = ['🏆 1° CAMPEÓN', '🥈 2° PUESTO', '🥉 3° PUESTO'];
+                const medals = [
+                  tr('🏆 1° CAMPEÓN', '🏆 1ST CHAMPION'),
+                  tr('🥈 2° PUESTO', '🥈 2ND PLACE'),
+                  tr('🥉 3° PUESTO', '🥉 3RD PLACE'),
+                ];
                 return (
                   <div
                     key={entry.companyId}
@@ -838,15 +897,26 @@ export const DisplayPage: React.FC = () => {
                     </div>
 
                     <div>
-                      <div className="text-xs text-slate-400">Patrimonio Final</div>
+                      <div className="text-xs text-slate-400">
+                        {tr('Patrimonio Final', 'Final Net Worth')}
+                      </div>
                       <div className="font-mono-num text-2xl font-black text-emerald-400">
-                        {formatMC(entry.netWorthCents)}
+                        {tMc(entry.netWorthCents)}
                       </div>
                       <div className="mt-2 grid grid-cols-2 gap-1 border-t border-slate-800 pt-2 font-mono-num text-[11px] text-slate-300">
-                        <div>Efec: {formatMC(entry.cashCents, false)}</div>
-                        <div>Bloques: {entry.shareBlocksCount}</div>
-                        <div>Servidores: {entry.ownServersCount}</div>
-                        <div>Renta Neta: {formatMC(entry.cumulativeNetRentCents, false)}</div>
+                        <div>
+                          {tr('Efec', 'Cash')}: {tMc(entry.cashCents, false)}
+                        </div>
+                        <div>
+                          {tr('Bloques', 'Blocks')}: {entry.shareBlocksCount}
+                        </div>
+                        <div>
+                          {tr('Servidores', 'Servers')}: {entry.ownServersCount}
+                        </div>
+                        <div>
+                          {tr('Renta Neta', 'Net Rent')}:{' '}
+                          {tMc(entry.cumulativeNetRentCents, false)}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -876,13 +946,13 @@ export const DisplayPage: React.FC = () => {
                           {c.name}
                         </div>
                         <div className="font-mono-num text-[10px] text-slate-400">
-                          Efec {formatMC(entry.cashCents, false)} • Blq {entry.shareBlocksCount} • Srv{' '}
-                          {entry.ownServersCount}
+                          {tr('Efec', 'Cash')} {tMc(entry.cashCents, false)} •{' '}
+                          {tr('Blq', 'Blk')} {entry.shareBlocksCount} • Srv {entry.ownServersCount}
                         </div>
                       </div>
                     </div>
                     <div className="font-mono-num text-sm font-black text-emerald-300 shrink-0">
-                      {formatMC(entry.netWorthCents)}
+                      {tMc(entry.netWorthCents)}
                     </div>
                   </div>
                 );
@@ -890,8 +960,10 @@ export const DisplayPage: React.FC = () => {
             </div>
 
             <div className="text-[11px] text-slate-400">
-              Simulación educativa Meritum Market Conquerors • Los importes en Meritum Coins (MC)
-              no constituyen instrumentos financieros reales.
+              {tr(
+                'Simulación educativa Meritum Market Conquerors • Los importes en Meritum Coins (MC) no constituyen instrumentos financieros reales.',
+                'Meritum Market Conquerors educational simulation • Amounts in Meritum Coins (MC) do not represent real financial instruments.'
+              )}
             </div>
           </div>
         )}

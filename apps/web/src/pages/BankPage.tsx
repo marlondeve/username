@@ -4,13 +4,14 @@ import {
   COMPANIES,
   COMPANY_IDS,
   formatGameCountdown,
-  formatMC,
 } from '@meritum/protocol';
 import { useGameSocket } from '../useGameSocket.js';
 import { CompanyLogo } from '../components/CompanyLogo.js';
 import { withBase } from '../basePath.js';
+import { useI18n } from '../i18n.js';
 
 export const BankPage: React.FC = () => {
+  const { tr, tPhase, tMc } = useI18n();
   const [searchParams] = useSearchParams();
   const initialSession = searchParams.get('session') || undefined;
 
@@ -52,7 +53,7 @@ export const BankPage: React.FC = () => {
         body: JSON.stringify({ role: 'BANK', pin: pinInput, sessionId: initialSession }),
       }).then((r) => r.json());
       if (!res.ok) {
-        setAuthError(res.error || 'PIN de Banca inválido');
+        setAuthError(res.error || tr('PIN de Banca inválido', 'Invalid Bank PIN'));
         return;
       }
       setToken(res.token);
@@ -71,15 +72,17 @@ export const BankPage: React.FC = () => {
           className="glass-panel w-full max-w-md rounded-2xl p-8"
         >
           <div className="font-display text-xl font-black text-amber-400">
-            OPERACIÓN FINANCIERA — BANCA (/bank)
+            {tr('OPERACIÓN FINANCIERA — BANCA (/bank)', 'FINANCIAL OPERATIONS — BANK (/bank)')}
           </div>
           <p className="mt-1 text-xs text-slate-400">
-            Terminal exclusiva del operador de la Banca central para aprobar préstamos, supervisar
-            solvencia, infraestructura y libro mayor.
+            {tr(
+              'Terminal exclusiva del operador de la Banca central para aprobar préstamos, supervisar solvencia, infraestructura y libro mayor.',
+              'Exclusive central Bank operator terminal to approve loans, monitor solvency, infrastructure, and the general ledger.'
+            )}
           </p>
 
           <label className="mt-5 block text-xs font-bold uppercase text-slate-300">
-            PIN de Banca
+            {tr('PIN de Banca', 'Bank PIN')}
           </label>
           <input
             data-testid="bank-pin-input"
@@ -100,7 +103,7 @@ export const BankPage: React.FC = () => {
             type="submit"
             className="btn-primary mt-5 w-full"
           >
-            Acceder a Terminal de Banca
+            {tr('Acceder a Terminal de Banca', 'Access Bank Terminal')}
           </button>
         </form>
       </div>
@@ -133,25 +136,31 @@ export const BankPage: React.FC = () => {
         <div>
           <div className="flex items-center gap-3">
             <h1 className="font-display text-lg font-black text-amber-400">
-              TERMINAL DE BANCA CENTRAL (/bank)
+              {tr('TERMINAL DE BANCA CENTRAL (/bank)', 'CENTRAL BANK TERMINAL (/bank)')}
             </h1>
             <span className="rounded bg-slate-800 px-2.5 py-0.5 font-mono-num text-xs font-bold text-slate-300">
-              Sala: {sessionView.joinCode} • Ronda {sessionView.currentRoundId} ({sessionView.phase})
+              {tr('Sala', 'Room')}: {sessionView.joinCode} • {tr('Ronda', 'Round')}{' '}
+              {sessionView.currentRoundId} ({tPhase(sessionView.phase)})
             </span>
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-400">
-            <span>Reloj: {remainingSeconds !== null ? `${remainingSeconds}s` : '—'}</span>
+            <span>
+              {tr('Reloj', 'Clock')}: {remainingSeconds !== null ? `${remainingSeconds}s` : '—'}
+            </span>
             <span>•</span>
             <span className="inline-flex items-center gap-1 rounded border border-emerald-500/45 bg-emerald-950/40 px-2 py-0.5 font-mono-num text-xs font-black text-emerald-400">
               <span className="font-sans text-[10px] font-bold uppercase text-emerald-300">
-                Total:
+                {tr('Total:', 'Total:')}
               </span>
               <span data-testid="bank-game-timer">
                 {formatGameCountdown(gameRemainingSeconds)}
               </span>
             </span>
             <span>•</span>
-            <span>Conexión: {connected ? '🟢 En línea' : '🔴 Reconectando'}</span>
+            <span>
+              {tr('Conexión', 'Connection')}:{' '}
+              {connected ? tr('🟢 En línea', '🟢 Online') : tr('🔴 Reconectando', '🔴 Reconnecting')}
+            </span>
           </div>
         </div>
 
@@ -160,20 +169,20 @@ export const BankPage: React.FC = () => {
             onClick={() => switchSession('MERITUM')}
             className={!sessionView.isDemo ? 'btn-primary text-xs' : 'btn-secondary text-xs'}
           >
-            Sala Oficial (MERITUM)
+            {tr('Sala Oficial (MERITUM)', 'Official Room (MERITUM)')}
           </button>
           <button
             onClick={() => switchSession('DEMO26')}
             className={sessionView.isDemo ? 'btn-primary text-xs' : 'btn-secondary text-xs'}
           >
-            Sala Demo (DEMO26)
+            {tr('Sala Demo (DEMO26)', 'Demo Room (DEMO26)')}
           </button>
           <a
             data-testid="bank-export-csv-btn"
             href={withBase(`/api/sessions/${sessionView.id}/export/ledger.csv`)}
             className="btn-secondary text-xs no-underline"
           >
-            ⬇ Exportar Libro Mayor (CSV)
+            {tr('⬇ Exportar Libro Mayor (CSV)', '⬇ Export General Ledger (CSV)')}
           </a>
         </div>
       </header>
@@ -187,40 +196,55 @@ export const BankPage: React.FC = () => {
       {/* Top Financial KPI Cards */}
       <div className="mt-6 grid grid-cols-1 md:grid-cols-4 gap-4">
         <div className="glass-card p-5 border-l-4 border-amber-400">
-          <div className="text-xs uppercase text-slate-400">Capital Líquido Disponible</div>
+          <div className="text-xs uppercase text-slate-400">
+            {tr('Capital Líquido Disponible', 'Available Liquid Capital')}
+          </div>
           <div
             data-testid="bank-cash-available"
             className="font-mono-num mt-1 text-2xl font-black text-white"
           >
-            {formatMC(sessionView.bankCashCents)}
+            {tMc(sessionView.bankCashCents)}
           </div>
         </div>
 
         <div className="glass-card p-5 border-l-4 border-cyan-400">
-          <div className="text-xs uppercase text-slate-400">Préstamos Activos por Cobrar</div>
-          <div className="font-mono-num mt-1 text-2xl font-black text-cyan-300">
-            {formatMC(totalLoansReceivableCents)}
+          <div className="text-xs uppercase text-slate-400">
+            {tr('Préstamos Activos por Cobrar', 'Active Loans Receivable')}
           </div>
-          <div className="text-[11px] text-slate-400">{activeLoans.length} préstamos vigentes</div>
+          <div className="font-mono-num mt-1 text-2xl font-black text-cyan-300">
+            {tMc(totalLoansReceivableCents)}
+          </div>
+          <div className="text-[11px] text-slate-400">
+            {activeLoans.length}{' '}
+            {tr('préstamos vigentes', activeLoans.length === 1 ? 'active loan' : 'active loans')}
+          </div>
         </div>
 
         <div className="glass-card p-5 border-l-4 border-rose-400">
-          <div className="text-xs uppercase text-slate-400">Cuentas por Cobrar / Mora</div>
+          <div className="text-xs uppercase text-slate-400">
+            {tr('Cuentas por Cobrar / Mora', 'Accounts Receivable / Arrears')}
+          </div>
           <div className="font-mono-num mt-1 text-2xl font-black text-rose-300">
-            {formatMC(totalOpenReceivablesCents)}
+            {tMc(totalOpenReceivablesCents)}
           </div>
           <div className="text-[11px] text-slate-400">
-            {openReceivables.length} obligaciones pendientes
+            {openReceivables.length}{' '}
+            {tr(
+              'obligaciones pendientes',
+              openReceivables.length === 1 ? 'pending obligation' : 'pending obligations'
+            )}
           </div>
         </div>
 
         <div className="glass-card p-5 flex flex-col justify-between">
-          <div className="text-xs uppercase text-slate-400">Aprobación de Servidores</div>
+          <div className="text-xs uppercase text-slate-400">
+            {tr('Aprobación de Servidores', 'Server Approvals')}
+          </div>
           <div className="mt-1 flex items-center justify-between">
             <span className="text-xs font-bold text-slate-200">
               {sessionView.rules.autoApproveServerPurchases
-                ? '⚡ Auto-aprobación activa'
-                : '✋ Aprobación manual'}
+                ? tr('⚡ Auto-aprobación activa', '⚡ Auto-approval active')
+                : tr('✋ Aprobación manual', '✋ Manual approval')}
             </span>
             <button
               data-testid="bank-toggle-server-mode"
@@ -229,12 +253,17 @@ export const BankPage: React.FC = () => {
                   autoApproveServerPurchases: !sessionView.rules.autoApproveServerPurchases,
                 });
                 if (ack.ok) {
-                  setStatusMsg('Modo de aprobación de servidores actualizado.');
+                  setStatusMsg(
+                    tr(
+                      'Modo de aprobación de servidores actualizado.',
+                      'Server approval mode updated.'
+                    )
+                  );
                 }
               }}
               className="btn-secondary text-[11px] py-1 px-2"
             >
-              Cambiar Modo
+              {tr('Cambiar Modo', 'Switch Mode')}
             </button>
           </div>
         </div>
@@ -247,20 +276,22 @@ export const BankPage: React.FC = () => {
           <section className="glass-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-sm font-extrabold uppercase text-amber-400">
-                1. Cola de Solicitudes de Préstamo ({pendingLoans.length})
+                {tr('1. Cola de Solicitudes de Préstamo', '1. Loan Request Queue')} ({pendingLoans.length})
               </h2>
               <span className="rounded bg-slate-800/90 px-2 py-0.5 text-[10px] font-bold text-slate-300">
-                Máx 1/equipo/ronda •{' '}
+                {tr('Máx 1/equipo/ronda', 'Max 1/team/round')} •{' '}
                 {sessionView.phase === 'INVEST'
-                  ? 'Ventana INVEST abierta'
-                  : 'Expiran al cerrar INVEST'}
-                {expiredLoans.length > 0 ? ` • ${expiredLoans.length} expirada(s)` : ''}
+                  ? tr('Ventana INVEST abierta', 'INVEST window open')
+                  : tr('Expiran al cerrar INVEST', 'Expire when INVEST closes')}
+                {expiredLoans.length > 0
+                  ? ` • ${expiredLoans.length} ${tr('expirada(s)', 'expired')}`
+                  : ''}
               </span>
             </div>
             <div className="mt-3 space-y-2.5">
               {pendingLoans.length === 0 ? (
                 <div className="text-xs italic text-slate-500">
-                  No hay solicitudes de préstamo pendientes.
+                  {tr('No hay solicitudes de préstamo pendientes.', 'No pending loan requests.')}
                 </div>
               ) : (
                 pendingLoans.map((ln) => {
@@ -277,20 +308,26 @@ export const BankPage: React.FC = () => {
                         <div className="flex items-center gap-2 font-bold text-white">
                           <CompanyLogo companyId={ln.borrowerCompanyId} size="sm" />
                           <span>
-                            {c.badge} — {c.name} solicita{' '}
+                            {c.badge} — {c.name} {tr('solicita', 'requests')}{' '}
                             <span className="text-amber-300 font-mono-num">
-                              {formatMC(ln.principalCents)}
+                              {tMc(ln.principalCents)}
                             </span>
                           </span>
                         </div>
                         <div className="mt-1 text-[11px] text-slate-400 font-mono-num">
-                          Comisión 10%: {formatMC(ln.feeCents)} • Total a devolver:{' '}
-                          <strong className="text-white">{formatMC(ln.totalDueCents)}</strong> •
-                          Plazo: {sessionView.rules.loanTermRounds} rondas • Efectivo actual equipo:{' '}
-                          {formatMC(borrowerCash)}
+                          {tr('Comisión 10%', '10% Fee')}: {tMc(ln.feeCents)} •{' '}
+                          {tr('Total a devolver', 'Total due')}:{' '}
+                          <strong className="text-white">{tMc(ln.totalDueCents)}</strong> •{' '}
+                          {tr('Plazo', 'Term')}: {sessionView.rules.loanTermRounds}{' '}
+                          {tr('rondas', 'rounds')} • {tr('Efectivo actual equipo', 'Team current cash')}:{' '}
+                          {tMc(borrowerCash)}
                         </div>
                         <div className="mt-1 text-[10px] text-amber-200/80">
-                          ⌛ Responder antes del cierre de la ventana INVEST (Ronda {ln.roundRequested}); de lo contrario expirará automáticamente.
+                          ⌛{' '}
+                          {tr(
+                            `Responder antes del cierre de la ventana INVEST (Ronda ${ln.roundRequested}); de lo contrario expirará automáticamente.`,
+                            `Respond before the INVEST window closes (Round ${ln.roundRequested}); otherwise it will expire automatically.`
+                          )}
                         </div>
                       </div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -302,7 +339,10 @@ export const BankPage: React.FC = () => {
                             onChange={(e) =>
                               setRejectReasons((prev) => ({ ...prev, [ln.id]: e.target.value }))
                             }
-                            placeholder="Motivo si rechaza (opcional)"
+                            placeholder={tr(
+                              'Motivo si rechaza (opcional)',
+                              'Rejection reason (optional)'
+                            )}
                             className="w-44 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-white placeholder:text-slate-500 disabled:opacity-50"
                           />
                           <button
@@ -312,12 +352,15 @@ export const BankPage: React.FC = () => {
                               emitAction('loan.decide', {
                                 loanId: ln.id,
                                 decision: 'APPROVE',
-                                reason: 'Autorizado por operador de Banca',
+                                reason: tr(
+                                  'Autorizado por operador de Banca',
+                                  'Authorized by Bank operator'
+                                ),
                               })
                             }
                             className="btn-success text-xs"
                           >
-                            ✓ Aprobar
+                            ✓ {tr('Aprobar', 'Approve')}
                           </button>
                           <button
                             data-testid={`bank-reject-loan-${ln.id}`}
@@ -328,12 +371,15 @@ export const BankPage: React.FC = () => {
                                 decision: 'REJECT',
                                 reason:
                                   (rejectReasons[ln.id] ?? '').trim() ||
-                                  'Solicitud rechazada por el comité de riesgo de la Banca.',
+                                  tr(
+                                    'Solicitud rechazada por el comité de riesgo de la Banca.',
+                                    'Request rejected by the Bank risk committee.'
+                                  ),
                               })
                             }
                             className="btn-danger text-xs"
                           >
-                            ✕ Rechazar
+                            ✕ {tr('Rechazar', 'Reject')}
                           </button>
                         </div>
                       </div>
@@ -345,12 +391,12 @@ export const BankPage: React.FC = () => {
 
           <section className="glass-card p-5">
             <h2 className="font-display text-sm font-extrabold uppercase text-cyan-400">
-              2. Cola Manual de Servidores ({pendingServers.length})
+              {tr('2. Cola Manual de Servidores', '2. Manual Server Queue')} ({pendingServers.length})
             </h2>
             <div className="mt-3 space-y-2">
               {pendingServers.length === 0 ? (
                 <div className="text-xs italic text-slate-500">
-                  Sin solicitudes de servidor en espera.
+                  {tr('Sin solicitudes de servidor en espera.', 'No server requests waiting.')}
                 </div>
               ) : (
                 pendingServers.map((u) => {
@@ -365,10 +411,11 @@ export const BankPage: React.FC = () => {
                         <CompanyLogo companyId={u.companyId} size="sm" />
                         <div>
                           <span className="font-bold text-white">
-                            {c.name} → Servidor en {prodName}
+                            {c.name} → {tr('Servidor en', 'Server on')} {prodName}
                           </span>
                           <div className="font-mono-num text-[11px] text-slate-400">
-                            Costo: {formatMC(u.costCents)} (Efectivo Ronda {u.effectiveFromRound})
+                            {tr('Costo', 'Cost')}: {tMc(u.costCents)} (
+                            {tr('Efectivo Ronda', 'Effective Round')} {u.effectiveFromRound})
                           </div>
                         </div>
                       </div>
@@ -382,7 +429,7 @@ export const BankPage: React.FC = () => {
                           }
                           className="btn-success text-xs"
                         >
-                          Aprobar
+                          {tr('Aprobar', 'Approve')}
                         </button>
                         <button
                           onClick={() =>
@@ -393,7 +440,7 @@ export const BankPage: React.FC = () => {
                           }
                           className="btn-danger text-xs"
                         >
-                          Rechazar
+                          {tr('Rechazar', 'Reject')}
                         </button>
                       </div>
                     </div>
@@ -406,7 +453,10 @@ export const BankPage: React.FC = () => {
           {/* Active Loans & Open Receivables */}
           <section className="glass-card p-5">
             <h2 className="font-display text-sm font-extrabold uppercase text-slate-300">
-              3. Cartera de Préstamos y Obligaciones en Mora
+              {tr(
+                '3. Cartera de Préstamos y Obligaciones en Mora',
+                '3. Loan Portfolio & Overdue Obligations'
+              )}
             </h2>
             <div className="mt-3 space-y-2 text-xs">
               {activeLoans.map((ln) => (
@@ -417,12 +467,13 @@ export const BankPage: React.FC = () => {
                   <span className="flex items-center gap-2">
                     <CompanyLogo companyId={ln.borrowerCompanyId} size="xs" />
                     <span>
-                      Préstamo <strong>{COMPANIES[ln.borrowerCompanyId].name}</strong> (Vence Ronda{' '}
-                      {ln.dueRound})
+                      {tr('Préstamo', 'Loan')}{' '}
+                      <strong>{COMPANIES[ln.borrowerCompanyId].name}</strong> (
+                      {tr('Vence Ronda', 'Due Round')} {ln.dueRound})
                     </span>
                   </span>
                   <span className="font-mono-num font-bold text-cyan-300">
-                    Saldo: {formatMC(ln.remainingDueCents)}
+                    {tr('Saldo', 'Balance')}: {tMc(ln.remainingDueCents)}
                   </span>
                 </div>
               ))}
@@ -434,18 +485,22 @@ export const BankPage: React.FC = () => {
                   <span className="flex items-center gap-2">
                     <CompanyLogo companyId={rec.debtorCompanyId} size="xs" />
                     <span>
-                      <strong>MORA:</strong> {COMPANIES[rec.debtorCompanyId].name} debe a{' '}
+                      <strong>{tr('MORA:', 'ARREARS:')}</strong>{' '}
+                      {COMPANIES[rec.debtorCompanyId].name} {tr('debe a', 'owes')}{' '}
                       {rec.beneficiaryId} ({rec.description})
                     </span>
                   </span>
                   <span className="font-mono-num font-bold text-rose-300">
-                    {formatMC(rec.remainingAmountCents)}
+                    {tMc(rec.remainingAmountCents)}
                   </span>
                 </div>
               ))}
               {activeLoans.length === 0 && openReceivables.length === 0 && (
                 <div className="text-xs italic text-slate-500">
-                  No hay préstamos activos ni equipos en mora.
+                  {tr(
+                    'No hay préstamos activos ni equipos en mora.',
+                    'No active loans or teams in arrears.'
+                  )}
                 </div>
               )}
             </div>
@@ -457,7 +512,9 @@ export const BankPage: React.FC = () => {
           <section className="glass-card p-5 h-full flex flex-col">
             <div className="space-y-2">
               <h2 className="font-display text-sm font-extrabold uppercase text-amber-400">
-                4. Libro Mayor de Doble Entrada ({journalEntries.length} asientos)
+                {tr('4. Libro Mayor de Doble Entrada', '4. Double-Entry General Ledger')} (
+                {journalEntries.length}{' '}
+                {tr('asientos', journalEntries.length === 1 ? 'entry' : 'entries')})
               </h2>
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 font-mono-num text-[10px] text-slate-300">
                 {COMPANY_IDS.map((cid) => (
@@ -470,7 +527,7 @@ export const BankPage: React.FC = () => {
                       {COMPANIES[cid].badge}
                     </span>
                     <span className="ml-auto text-white">
-                      {formatMC(sessionView.teams[cid].cashCents, false)}
+                      {tMc(sessionView.teams[cid].cashCents, false)}
                     </span>
                   </span>
                 ))}
@@ -502,8 +559,8 @@ export const BankPage: React.FC = () => {
                         <div key={l.id}>
                           {l.ownerId}:{l.accountType}{' '}
                           {l.debitCents > 0
-                            ? `D:${formatMC(l.debitCents, false)}`
-                            : `C:${formatMC(l.creditCents, false)}`}
+                            ? `D:${tMc(l.debitCents, false)}`
+                            : `C:${tMc(l.creditCents, false)}`}
                         </div>
                       ))}
                     </div>

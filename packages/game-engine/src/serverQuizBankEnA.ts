@@ -1,0 +1,1064 @@
+export interface LocalizedQuizCopy {
+  question: string;
+  options: [string, string, string, string];
+  explanation: string;
+}
+
+export const SERVER_QUIZ_BANK_EN_A: Record<string, LocalizedQuizCopy> = {
+  // === OPENAI ===
+  // ChatGPT
+  chatgpt_1: {
+    question: "What is the primary function of OpenAI's ChatGPT?",
+    options: [
+      'Multimodal conversational assistant powered by language models',
+      'Manufacturing 3-nanometer GPU semiconductors',
+      'Operating low Earth orbit satellites for internet service',
+      'Industrial PLC controller for assembly lines',
+    ],
+    explanation: "ChatGPT is OpenAI's flagship multimodal conversational assistant.",
+  },
+  chatgpt_2: {
+    question: 'Which neural network architecture powers the GPT models behind ChatGPT?',
+    options: [
+      'Support vector machines',
+      'Transformers',
+      'Simple decision trees',
+      'Cellular automata',
+    ],
+    explanation: 'GPT stands for Generative Pre-trained Transformer.',
+  },
+  chatgpt_3: {
+    question: 'What multimodal capability does ChatGPT integrate in its modern versions?',
+    options: [
+      'Reading CSV files only',
+      'Compiling assembly firmware exclusively',
+      'Processing text, voice, and images within the same session',
+      'Wireless electrical power transmission',
+    ],
+    explanation: 'ChatGPT combines text, image analysis, documents, and real-time voice.',
+  },
+  chatgpt_4: {
+    question: 'How does OpenAI primarily monetize enterprise access to ChatGPT?',
+    options: [
+      'Selling lithium batteries',
+      'Autonomous highway tolls',
+      'Satellite radio-frequency licenses',
+      'Per-user subscriptions (Plus, Team, and Enterprise)',
+    ],
+    explanation: 'ChatGPT generates recurring revenue through Plus, Team, and Enterprise plans.',
+  },
+
+  // OpenAI API
+  oai_api_1: {
+    question: 'How are text model calls typically billed in the OpenAI API?',
+    options: [
+      'By the number of input and output tokens processed',
+      'By the kilogram of hardware shipped',
+      'By the number of physical servers installed in an office',
+      'By miles driven by a vehicle fleet',
+    ],
+    explanation: 'The OpenAI API meters and bills usage based on input and output tokens.',
+  },
+  oai_api_2: {
+    question: 'What do companies use the OpenAI API platform for?',
+    options: [
+      'Designing rocket fuselages',
+      'Integrating generative AI models directly into their own applications',
+      'Manufacturing mRNA vaccines',
+      'Managing drinking water distribution networks',
+    ],
+    explanation: 'The API allows teams to embed reasoning, vision, and generation into their own software.',
+  },
+  oai_api_3: {
+    question: 'What advantage does "function calling" or tool use provide in the OpenAI API?',
+    options: [
+      'Increasing RAM voltage',
+      'Replacing fiber-optic cables',
+      'Connecting the model to external APIs and databases in a structured format',
+      'Removing HTTPS encryption from requests',
+    ],
+    explanation: 'It lets the model invoke external functions and systems using structured JSON outputs.',
+  },
+  oai_api_4: {
+    question: 'Which feature helps optimize costs on the OpenAI API for large, non-urgent workloads?',
+    options: [
+      'Local airplane mode',
+      'CPU overclocking',
+      'Proof-of-work mining',
+      'Batch processing (Batch API)',
+    ],
+    explanation: 'The Batch API processes large asynchronous workloads at significant discounts.',
+  },
+
+  // Sora
+  sora_1: {
+    question: "What type of content does OpenAI's Sora primarily generate?",
+    options: [
+      'Realistic and creative video from text or image prompts',
+      'Automated accounting spreadsheets',
+      'SSL certificates for web servers',
+      'Electrical schematics for high-voltage substations',
+    ],
+    explanation: "Sora is OpenAI's generative video and visual simulation model.",
+  },
+  sora_2: {
+    question: 'What key technical challenge does Sora aim to solve when generating video scenes?',
+    options: [
+      'Increasing the capacity of LFP batteries',
+      'Maintaining temporal, physical, and character consistency across frames',
+      'Routing international interbank payments',
+      'Reducing the weight of space capsules',
+    ],
+    explanation: 'Sora models spatial and temporal continuity to simulate physical-world dynamics.',
+  },
+  sora_3: {
+    question: 'Which industries are adopting generative video tools like Sora the fastest?',
+    options: [
+      'Underground coal mining',
+      'Agricultural tire manufacturing',
+      'Advertising, film, creative design, and multimedia production',
+      'Blast-furnace steelmaking',
+    ],
+    explanation: 'Marketing, entertainment, and creative studios lead the adoption of Sora.',
+  },
+  sora_4: {
+    question: 'What safety mechanism is typically applied to content generated by Sora?',
+    options: [
+      'Stripping file metadata',
+      'Compression without an open license',
+      'Locking resolution below 144p',
+      'Provenance metadata (C2PA) and authenticity watermarks',
+    ],
+    explanation: 'Standards such as C2PA identify that the video was created with AI.',
+  },
+
+  // Codex
+  codex_1: {
+    question: "What is the main purpose of OpenAI's Codex?",
+    options: [
+      'Assisting with and automating programming and software engineering tasks',
+      'Manufacturing residential solar panels',
+      'Detecting fraud on physical credit cards',
+      'Controlling telecommunications satellites',
+    ],
+    explanation: 'Codex focuses on code generation, review, and software automation.',
+  },
+  codex_2: {
+    question: 'What typical task can be delegated to an engineering agent like Codex?',
+    options: [
+      'Welding automotive chassis',
+      'Fixing bugs, writing unit tests, and proposing pull requests',
+      'Transporting orbital cargo to the Space Station',
+      'Synthesizing pharmaceutical lipids',
+    ],
+    explanation: 'Codex analyzes repositories, fixes bugs, and generates automated tests.',
+  },
+  codex_3: {
+    question: 'Why is it important to run agents like Codex in isolated environments (sandboxes)?',
+    options: [
+      'To consume more bandwidth',
+      'To prevent the use of Git',
+      'To build and test code safely without affecting production systems',
+      'To disable the TypeScript compiler',
+    ],
+    explanation: 'An isolated sandbox allows running tests and commands under controlled security.',
+  },
+  codex_4: {
+    question: 'Which metric does a technology company directly improve by adopting Codex?',
+    options: [
+      'Electric vehicle range',
+      'Rocket payload capacity',
+      'Hydraulic turbine efficiency',
+      'Software delivery and maintenance velocity',
+    ],
+    explanation: 'It reduces development, refactoring, and test-coverage turnaround time.',
+  },
+
+  // === NVIDIA ===
+  // CUDA
+  cuda_1: {
+    question: 'What is CUDA within the NVIDIA ecosystem?',
+    options: [
+      'A parallel computing platform and programming model for NVIDIA GPUs',
+      'A compact urban electric vehicle',
+      'A recurring bank payment protocol',
+      'A geostationary communications satellite',
+    ],
+    explanation: 'CUDA enables harnessing thousands of GPU cores in parallel for AI and scientific computing.',
+  },
+  cuda_2: {
+    question: 'Why does CUDA represent a major competitive advantage ("moat") for NVIDIA?',
+    options: [
+      'Because it runs without electricity',
+      'Because of its mature ecosystem of optimized libraries (cuDNN, TensorRT) used across nearly all AI',
+      'Because it replaces the internet with AM radio',
+      'Because it prohibits using Python',
+    ],
+    explanation: 'Most deep learning frameworks such as PyTorch rely on CUDA.',
+  },
+  cuda_3: {
+    question: 'What type of workload particularly excels with CUDA acceleration?',
+    options: [
+      'Editing 1 KB plain-text files',
+      'Magnetic tape archival storage',
+      'Massive matrix multiplications for AI training and inference',
+      'Thermal receipt printing',
+    ],
+    explanation: 'CUDA-enabled GPUs execute massively parallel matrix operations.',
+  },
+  cuda_4: {
+    question: 'Which programming language is commonly used alongside CUDA to write GPU kernels?',
+    options: [
+      'COBOL',
+      'HTML',
+      'Pure SQL',
+      'C / C++ (with high-level Python bindings)',
+    ],
+    explanation: 'CUDA kernels are written in C/C++ and widely consumed from Python.',
+  },
+
+  // DGX AI
+  dgx_1: {
+    question: 'What does the NVIDIA DGX line offer to data centers and enterprises?',
+    options: [
+      'Turnkey integrated supercomputing systems dedicated to AI',
+      'Residential home battery systems',
+      'Point-of-sale billing software for retail shops',
+      'Tactical reconnaissance drones',
+    ],
+    explanation: 'DGX integrates multiple ultra-high-performance interconnected GPUs for AI training.',
+  },
+  dgx_2: {
+    question: 'Which high-speed interconnect technology links GPUs inside a DGX system?',
+    options: [
+      'Bluetooth 5.0',
+      'NVLink',
+      'LPT parallel port',
+      'Analog coaxial cable',
+    ],
+    explanation: 'NVLink enables ultra-fast GPU-to-GPU communication without the PCIe bottleneck.',
+  },
+  dgx_3: {
+    question: 'For what enterprise use case is a DGX SuperPOD cluster typically acquired?',
+    options: [
+      'Hosting a personal static blog',
+      'Operating a single cash register',
+      'Training large-scale foundation AI models with low latency',
+      'Manufacturing photovoltaic panels',
+    ],
+    explanation: 'DGX SuperPOD serves as an AI factory for training massive models in parallel.',
+  },
+  dgx_4: {
+    question: 'What is a key infrastructure challenge when operating next-generation DGX racks?',
+    options: [
+      'Lack of mechanical keyboards',
+      'Floppy disk compatibility',
+      'Excessive ambient lighting',
+      'High power density and efficient liquid cooling',
+    ],
+    explanation: 'Modern AI clusters require substantial electrical power and liquid cooling.',
+  },
+
+  // GeForce RTX
+  rtx_1: {
+    question: 'What does the RTX designation signify in NVIDIA GeForce graphics cards?',
+    options: [
+      'Hardware acceleration for Ray Tracing and AI',
+      'Rail transmission network',
+      'Experimental thermal reactor',
+      'Extended tax registry',
+    ],
+    explanation: 'GeForce RTX GPUs feature RT Cores for ray tracing and Tensor Cores for AI.',
+  },
+  rtx_2: {
+    question: 'Which NVIDIA GeForce RTX technology uses AI to multiply FPS without losing sharpness?',
+    options: [
+      'SMTP',
+      'DLSS (Deep Learning Super Sampling)',
+      'DHCP',
+      'RAID 0',
+    ],
+    explanation: 'DLSS reconstructs high-resolution images and generates frames using Tensor Cores.',
+  },
+  rtx_3: {
+    question: 'Beyond gaming, what other professional segment drives demand for GeForce RTX?',
+    options: [
+      'Manual agriculture',
+      'Artisanal fishing',
+      '3D creators, video editing, and local PC AI inference',
+      'Traditional textile manufacturing',
+    ],
+    explanation: 'Design studios, 4K/8K video editors, and local AI developers rely on RTX GPUs.',
+  },
+  rtx_4: {
+    question: 'Which specialized cores on a GeForce RTX GPU run AI workloads like DLSS?',
+    options: [
+      'Audio cores',
+      'BIOS clocks',
+      'SATA ports',
+      'Tensor Cores',
+    ],
+    explanation: 'Tensor Cores accelerate artificial intelligence matrix operations.',
+  },
+
+  // NVIDIA Omniverse
+  omni_1: {
+    question: 'What is the central goal of NVIDIA Omniverse?',
+    options: [
+      'Building and operating physically accurate 3D simulations and industrial digital twins',
+      'Processing debit card payments',
+      'Selling spaceflight tickets',
+      'Developing mRNA vaccines',
+    ],
+    explanation: 'Omniverse enables creating digital twins of factories, robots, and 3D environments.',
+  },
+  omni_2: {
+    question: 'Which open 3D scene description standard underpins NVIDIA Omniverse?',
+    options: [
+      'MP3',
+      'OpenUSD (Universal Scene Description)',
+      'PDF/A',
+      'GIF',
+    ],
+    explanation: 'OpenUSD enables real-time interoperability across 3D and CAD tools.',
+  },
+  omni_3: {
+    question: 'How does Omniverse help industrial robotics before physical robots are deployed?',
+    options: [
+      'By printing paper manuals',
+      'By lowering the price of steel',
+      'By training and validating robots in simulated environments with realistic physics',
+      'By replacing batteries with gasoline',
+    ],
+    explanation: 'Virtual simulation reduces risk, failures, and commissioning time on the factory floor.',
+  },
+  omni_4: {
+    question: 'What benefit does an automotive factory gain from using a digital twin in Omniverse?',
+    options: [
+      'Eliminating quality control',
+      'Avoiding the use of sensors',
+      'Increasing material waste',
+      'Optimizing production workflows and detecting bottlenecks before construction',
+    ],
+    explanation: 'Simulating the entire plant saves millions in physical redesigns.',
+  },
+
+  // === TESLA ===
+  // Model Y
+  modely_1: {
+    question: 'What vehicle category is the Tesla Model Y?',
+    options: [
+      'Mass-produced compact electric SUV',
+      '200-ton diesel mining truck',
+      'Two-wheeled hybrid motorcycle',
+      'Commercial supersonic airliner',
+    ],
+    explanation: "The Model Y is Tesla's globally best-selling electric SUV.",
+  },
+  modely_2: {
+    question: 'Which manufacturing technique does Tesla use in the Model Y to eliminate hundreds of chassis parts?',
+    options: [
+      'Shipbuilding carpentry',
+      'Gigacasting (die-casting large aluminum body sections)',
+      'Natural fiber weaving',
+      'Manual iron riveting',
+    ],
+    explanation: 'Gigacasting simplifies assembly, lowers costs, and increases structural rigidity.',
+  },
+  modely_3: {
+    question: 'How does an already-delivered Tesla Model Y receive new features and software improvements?',
+    options: [
+      'By replacing the motor at a dealership',
+      'By inserting a DVD into the dashboard',
+      'Through wireless Over-The-Air (OTA) updates',
+      'Only by purchasing a new car',
+    ],
+    explanation: 'OTA updates remotely enhance safety, efficiency, and the user interface.',
+  },
+  modely_4: {
+    question: 'Which proprietary fast-charging network supports long-distance travel for the Model Y?',
+    options: [
+      'Starlink Hub',
+      'AWS Direct',
+      'GridLink',
+      'Tesla Supercharger Network',
+    ],
+    explanation: 'The Supercharger network is a core convenience and range advantage for Tesla.',
+  },
+
+  // Megapack
+  megapack_1: {
+    question: 'What is the Tesla Megapack designed for?',
+    options: [
+      'Utility-scale grid energy storage and large renewable projects',
+      'Charging mobile phones in your pocket',
+      'Accelerating 3D video game graphics',
+      'Processing QR-code payments',
+    ],
+    explanation: 'Megapack stores several MWh per unit to stabilize electrical grids.',
+  },
+  megapack_2: {
+    question: 'What core challenge of solar and wind power does Megapack help solve?',
+    options: [
+      'The cost of turbine paint',
+      'Intermittency, by storing surplus energy and dispatching it during peak hours',
+      'The speed of sound in air',
+      'The shortage of undersea fiber optics',
+    ],
+    explanation: 'It stores excess renewable generation and injects it back into the grid during demand peaks.',
+  },
+  megapack_3: {
+    question: 'Which Tesla software optimizes automated energy buying and selling for Megapack?',
+    options: [
+      'CUDA',
+      'watsonx',
+      'Autobidder',
+      'Falcon XDR',
+    ],
+    explanation: 'Autobidder performs real-time algorithmic energy trading.',
+  },
+  megapack_4: {
+    question: 'What is the approximate energy storage capacity of a single Tesla Megapack unit?',
+    options: [
+      '50 Wh',
+      '1 kWh',
+      '50 kWh',
+      'Around 3.9 MWh (megawatt-hours)',
+    ],
+    explanation: 'Each Megapack stores roughly 3.9 MWh, enough to power thousands of homes for hours.',
+  },
+
+  // Cybertruck
+  cybertruck_1: {
+    question: "What structural trait visually distinguishes the Tesla Cybertruck's exterior?",
+    options: [
+      'Angular unpainted stainless-steel body panels',
+      'A classic removable canvas soft top',
+      'A laminated wood chassis',
+      'A twin-turbo V12 gasoline engine',
+    ],
+    explanation: 'The Cybertruck uses ultra-hard stainless-steel alloy exterior panels.',
+  },
+  cybertruck_2: {
+    question: 'What low-voltage electrical architecture did Tesla introduce on the Cybertruck to save wiring?',
+    options: [
+      '6 volts',
+      'A 48-volt architecture (replacing the traditional 12V system)',
+      '220V single-phase in the headlights',
+      '1000V alternating current in the cabin',
+    ],
+    explanation: 'Moving from 12V to 48V drastically reduces the thickness and weight of internal wiring.',
+  },
+  cybertruck_3: {
+    question: 'Which steering technology eliminates the direct mechanical steering column in the Cybertruck?',
+    options: [
+      'Chain-driven steering',
+      'Naval hydraulic tiller',
+      'Steer-by-wire (electronic steering control)',
+      'Fixed non-turning steering wheel',
+    ],
+    explanation: 'Steer-by-wire dynamically adjusts the steering ratio based on vehicle speed.',
+  },
+  cybertruck_4: {
+    question: 'What bidirectional power capability does the Cybertruck offer for emergencies or job sites?',
+    options: [
+      'Only charging phones via USB-A',
+      'Generating synthetic fuel',
+      'Broadcasting satellite Wi-Fi without an antenna',
+      'Powershare: powering tools or providing backup electricity to a home',
+    ],
+    explanation: "Powershare lets the vehicle's battery serve as an electrical backup power source.",
+  },
+
+  // Powerwall
+  powerwall_1: {
+    question: 'What is the primary use of the Tesla Powerwall?',
+    options: [
+      'Smart home battery for electrical backup and solar self-consumption',
+      'Commercial satellite launch rocket',
+      'Endpoint cybersecurity platform',
+      'Mission-critical banking mainframe',
+    ],
+    explanation: 'Powerwall stores solar or grid energy to back up homes during outages.',
+  },
+  powerwall_2: {
+    question: 'How does Powerwall help lower residential electricity bills under time-of-use tariffs?',
+    options: [
+      'By turning off the refrigerator all day',
+      'By charging during cheap off-peak or sunny hours and discharging during expensive peak hours',
+      'By permanently disconnecting the utility meter from the grid',
+      'By generating nuclear power in the garage',
+    ],
+    explanation: 'Time-Based Control automatically arbitrages electricity rate tiers.',
+  },
+  powerwall_3: {
+    question: 'What concept enables thousands of coordinated Powerwalls to support the public electric grid?',
+    options: [
+      'Local crypto mining',
+      'Solar storm',
+      'Virtual Power Plant (VPP)',
+      'Mechanical overvoltage',
+    ],
+    explanation: 'A VPP aggregates residential batteries to collectively respond to demand spikes.',
+  },
+  powerwall_4: {
+    question: 'What additional component does Powerwall 3 integrate to simplify solar installations?',
+    options: [
+      'Auxiliary diesel engine',
+      'Parabolic dish antenna',
+      'Gas boiler',
+      'High-power integrated solar inverter',
+    ],
+    explanation: 'Powerwall 3 includes a built-in solar inverter that streamlines installation.',
+  },
+
+  // === SPACEX ===
+  // Falcon 9
+  f9_1: {
+    question: 'What historic innovation did SpaceX establish with the Falcon 9 rocket?',
+    options: [
+      'Vertical landing and routine reuse of the orbital first-stage booster',
+      'The first autonomous electric car',
+      'The first mRNA vaccine',
+      'The first SQL compiler',
+    ],
+    explanation: 'Reusing the first-stage booster drastically reduced the cost per kilogram to orbit.',
+  },
+  f9_2: {
+    question: 'Why does the Falcon 9 rocket have the number "9" in its name?',
+    options: [
+      'Because it takes 9 hours to lift off',
+      'Because its first stage uses 9 Merlin engines',
+      'Because it has 9 separable stages',
+      'Because it only flies 9 times a year',
+    ],
+    explanation: "Falcon 9's first stage clusters nine Merlin engines in an Octaweb configuration.",
+  },
+  f9_3: {
+    question: 'Where does the Falcon 9 booster frequently land during high-energy missions?',
+    options: [
+      'By parachute onto mountains',
+      'At commercial airports with 4 km runways',
+      'On autonomous spaceport drone ships at sea',
+      'On the lunar surface',
+    ],
+    explanation: 'Drone ships allow booster recovery without expending fuel to fly back to the coast.',
+  },
+  f9_4: {
+    question: "What economic impact did Falcon 9's reusability have on the space industry?",
+    options: [
+      'It doubled launch prices',
+      'It halted commercial launches',
+      'It eliminated satellite usage',
+      'It drastically cut space access costs and increased launch cadence',
+    ],
+    explanation: 'Falcon 9 leads the world in commercial orbital launch cadence.',
+  },
+
+  // Starlink
+  starlink_1: {
+    question: "What commercial service does SpaceX's Starlink provide?",
+    options: [
+      'Global broadband internet via a low Earth orbit (LEO) satellite constellation',
+      'Bank card payment processing',
+      'Industrial turbine manufacturing',
+      'Private-cloud object storage',
+    ],
+    explanation: 'Starlink delivers high-speed, low-latency connectivity even in remote areas.',
+  },
+  starlink_2: {
+    question: 'Why does Starlink deliver lower latency than traditional geostationary satellites?',
+    options: [
+      'Because it uses undersea copper cables',
+      'Because its satellites orbit much closer to Earth (~550 km vs. ~35,786 km)',
+      'Because it transmits via sound waves',
+      'Because it only operates at night',
+    ],
+    explanation: 'Low Earth orbit drastically reduces signal round-trip travel time.',
+  },
+  starlink_3: {
+    question: 'How do Starlink satellites communicate with each other over oceans with no nearby ground stations?',
+    options: [
+      'Through smoke signals',
+      'Through tensioned cables in space',
+      'Via optical inter-satellite laser links',
+      'By waiting until they pass over a city',
+    ],
+    explanation: 'Laser links in vacuum transmit data between satellites even faster than optical fiber.',
+  },
+  starlink_4: {
+    question: 'Which high-margin enterprise sectors adopt Starlink in addition to the residential market?',
+    options: [
+      'Urban coffee shops only',
+      'Factories without external connectivity',
+      'Local newspaper printing',
+      'Commercial aviation, maritime shipping, mining, and rural operations',
+    ],
+    explanation: 'Airlines, ships, cruise lines, and remote sites pay premium rates for connectivity.',
+  },
+
+  // Starship
+  starship_1: {
+    question: "What makes SpaceX's Starship + Super Heavy system unique?",
+    options: [
+      'It is designed as a 100% reusable super-heavy-lift rocket (both stages)',
+      'It runs on wind power',
+      'It is an ocean-exploration submarine',
+      'It is an ERP accounting system',
+    ],
+    explanation: 'Starship targets full and rapid reusability to dramatically lower orbital and lunar flight costs.',
+  },
+  starship_2: {
+    question: "What propellants power Starship's Raptor engines?",
+    options: [
+      'Pulverized coal',
+      'Liquid methane and liquid oxygen (Methalox)',
+      'Marine diesel',
+      'Compressed helium gas',
+    ],
+    explanation: 'Methane burns cleanly for reusability and can even be synthesized on Mars.',
+  },
+  starship_3: {
+    question: 'How does SpaceX catch the Super Heavy booster when it returns to the launch site?',
+    options: [
+      'With giant fishing nets',
+      'With hot-air balloons',
+      'With the mechanical arms of the launch tower ("Mechazilla")',
+      'By letting it sink to the ocean floor',
+    ],
+    explanation: 'The tower catches the booster mid-air to speed up inspection and turnaround.',
+  },
+  starship_4: {
+    question: 'Which flagship NASA program selected a variant of Starship as its lunar lander?',
+    options: [
+      'Project Voyager',
+      '1969 Apollo Program',
+      'Cassini Probe',
+      'Artemis Program (Human Landing System)',
+    ],
+    explanation: 'NASA contracted Starship HLS to carry astronauts to the lunar surface under Artemis.',
+  },
+
+  // Dragon
+  dragon_1: {
+    question: "What role does SpaceX's Dragon spacecraft perform?",
+    options: [
+      'Transporting astronauts and cargo to and from the International Space Station (ISS)',
+      'Building autonomous highways',
+      'Protecting Windows servers against ransomware',
+      'Managing cryptocurrency payments',
+    ],
+    explanation: 'Crew Dragon and Cargo Dragon carry out crewed and orbital resupply missions.',
+  },
+  dragon_2: {
+    question: 'How does the Dragon capsule dock with the International Space Station?',
+    options: [
+      'Using manual tethers',
+      'Autonomously via optical sensors and Draco thrusters',
+      'By landing on a runway',
+      'Through a space elevator',
+    ],
+    explanation: 'Dragon 2 docks automatically with the ISS port under human supervision.',
+  },
+  dragon_3: {
+    question: 'What safety system protects the Crew Dragon crew during a launch emergency?',
+    options: [
+      'Front airbags',
+      'A simple escape hatch',
+      'An integrated launch escape system using SuperDraco engines',
+      'Metal anchors',
+    ],
+    explanation: 'SuperDraco engines pull the capsule away from the rocket within milliseconds if a fault occurs.',
+  },
+  dragon_4: {
+    question: "What enables Dragon to safely return through Earth's atmosphere?",
+    options: [
+      'Wooden wings',
+      'Front propellers',
+      'A tempered-glass shield',
+      'A PICA-X heat shield and main parachutes',
+    ],
+    explanation: 'The ablative PICA-X heat shield withstands reentry heat prior to splashdown.',
+  },
+
+  // === AWS ===
+  // EC2 Cloud
+  ec2_1: {
+    question: 'What does EC2 stand for in Amazon Web Services?',
+    options: [
+      'Elastic Compute Cloud',
+      'Electronic Commerce 2.0',
+      'Energy Control Center',
+      'Enterprise Cipher Core',
+    ],
+    explanation: 'EC2 provides scalable, on-demand virtual server capacity in the cloud.',
+  },
+  ec2_2: {
+    question: 'What is the main operational benefit of Auto Scaling in AWS EC2?',
+    options: [
+      'Automatically painting the data center',
+      'Automatically scaling instances up or down based on actual traffic demand',
+      'Eliminating the need for databases',
+      'Replacing HTTPS with plaintext',
+    ],
+    explanation: 'Auto Scaling preserves availability during traffic spikes and saves costs during off-peak periods.',
+  },
+  ec2_3: {
+    question: 'Which custom ARM processor family did AWS design for better price-performance on EC2?',
+    options: [
+      'Pentium',
+      'PowerPC',
+      'AWS Graviton',
+      'SPARC',
+    ],
+    explanation: 'AWS Graviton chips reduce cost and energy consumption for EC2 workloads.',
+  },
+  ec2_4: {
+    question: 'Which EC2 purchasing model offers the steepest discounts by leveraging spare AWS capacity?',
+    options: [
+      'Perpetual license on CD',
+      'Hardware shipped by mail',
+      'Unlimited flat-rate plan',
+      'Spot Instances',
+    ],
+    explanation: 'Spot Instances provide up to 90% savings for fault-tolerant, interruptible workloads.',
+  },
+
+  // Bedrock AI
+  bedrock_1: {
+    question: 'What does Amazon Bedrock offer to AWS enterprise customers?',
+    options: [
+      'A fully managed service to access multiple foundation AI models through a single API',
+      'A battery manufacturing platform',
+      'A military drone system',
+      'A truck-based parcel delivery service',
+    ],
+    explanation: 'Bedrock lets teams choose from models across multiple providers (Claude, Llama, Titan, etc.).',
+  },
+  bedrock_2: {
+    question: 'Why do many regulated enterprises prefer Amazon Bedrock over generic public APIs?',
+    options: [
+      'Because it removes network encryption',
+      'Because private data stays isolated inside their AWS account and is not used to train base models',
+      'Because it only works offline',
+      'Because it requires no IAM access controls',
+    ],
+    explanation: 'Bedrock integrates IAM security, private VPCs, and enterprise data isolation.',
+  },
+  bedrock_3: {
+    question: "Which Amazon Bedrock feature connects models to a company's internal documents (RAG)?",
+    options: [
+      'Disk Defragmenter',
+      'Route Table',
+      'Knowledge Bases for Amazon Bedrock',
+      'Elastic IP',
+    ],
+    explanation: 'Knowledge Bases automates vector indexing and retrieval over proprietary documents.',
+  },
+  bedrock_4: {
+    question: 'What are "Guardrails" used for in Amazon Bedrock?',
+    options: [
+      'Speeding up server fans',
+      'Changing the logo color',
+      'Limiting the total number of users',
+      'Filtering risky content and PII while enforcing safety policies on AI responses',
+    ],
+    explanation: 'Guardrails enforce compliance and privacy controls across both inputs and outputs.',
+  },
+
+  // Amazon S3
+  s3_1: {
+    question: 'What type of storage does Amazon S3 (Simple Storage Service) provide?',
+    options: [
+      'Highly scalable and durable cloud object storage',
+      'L1 cache memory inside the CPU',
+      'Storage exclusively on physical USB drives',
+      'A relational database solely for Excel',
+    ],
+    explanation: 'S3 stores objects (files, backups, data lakes) organized into buckets.',
+  },
+  s3_2: {
+    question: 'What annual durability level is Amazon S3 Standard engineered to provide for stored objects?',
+    options: [
+      '90% (one nine)',
+      '99.999999999% (eleven nines)',
+      '50%',
+      '99.0%',
+    ],
+    explanation: 'S3 automatically replicates data across multiple facilities to achieve 11 nines of durability.',
+  },
+  s3_3: {
+    question: 'Which S3 storage class minimizes costs for long-term archival data?',
+    options: [
+      'S3 Instant Gaming',
+      'S3 RAM Disk',
+      'Amazon S3 Glacier',
+      'S3 Local Drive',
+    ],
+    explanation: 'S3 Glacier is optimized for long-term archival storage at minimal cost per GB.',
+  },
+  s3_4: {
+    question: 'Which S3 mechanism automatically transitions or expires objects based on age to save money?',
+    options: [
+      'Manual firewall',
+      'ZIP compression over email',
+      'Daily reboot',
+      'Lifecycle Policies',
+    ],
+    explanation: 'Lifecycle policies automate transitions to lower-cost storage classes.',
+  },
+
+  // AWS Lambda
+  lambda_1: {
+    question: 'Which computing paradigm did AWS Lambda popularize?',
+    options: [
+      'Serverless computing (running event-driven code without managing servers)',
+      'Dedicated physical servers in on-premises racks',
+      'Punched-card mainframes',
+      'Cryogenic quantum computing',
+    ],
+    explanation: 'With AWS Lambda, developers upload code and AWS manages all underlying infrastructure.',
+  },
+  lambda_2: {
+    question: 'How is AWS Lambda usage primarily billed?',
+    options: [
+      'A fixed monthly fee even when nothing runs',
+      'Only for the number of invocations and exact compute milliseconds consumed',
+      "By the company's total employee count",
+      'Via an annual desktop license',
+    ],
+    explanation: 'When a function is not running, Lambda compute cost is zero.',
+  },
+  lambda_3: {
+    question: 'What typical event can automatically trigger an AWS Lambda function?',
+    options: [
+      "Turning on the building's air conditioning",
+      'Changing the desktop wallpaper',
+      'Uploading a file to Amazon S3 or receiving an HTTP request in API Gateway',
+      'Connecting a Bluetooth mouse',
+    ],
+    explanation: 'Lambda is event-driven, responding to S3 events, SQS queues, APIs, and data streams.',
+  },
+  lambda_4: {
+    question: 'What is the brief initial delay called when invoking an idle Lambda function for the first time?',
+    options: [
+      'Overheat',
+      'Blue Screen',
+      'Deadlock',
+      'Cold Start',
+    ],
+    explanation: "A Cold Start happens while initializing the function's execution environment.",
+  },
+
+  // === ANDURIL ===
+  // Lattice OS
+  lattice_1: {
+    question: 'What is Lattice OS developed by Anduril Industries?',
+    options: [
+      'An AI-powered autonomous operating system that fuses sensors and coordinates unmanned vehicles',
+      'An operating system for home televisions',
+      'A digital wallet for in-store payments',
+      'A rendering engine for animated films',
+    ],
+    explanation: 'Lattice fuses radar, camera, and sensor data into a real-time operational picture.',
+  },
+  lattice_2: {
+    question: "What is a key advantage of Lattice OS's open architecture?",
+    options: [
+      'It only works with a single sensor',
+      'It can integrate third-party sensors and systems alongside Anduril hardware',
+      'It requires step-by-step manual intervention for every pixel',
+      'It does not support encrypted communications',
+    ],
+    explanation: 'Lattice acts as an open software layer for orchestrating heterogeneous assets.',
+  },
+  lattice_3: {
+    question: 'What role does edge AI play inside Lattice OS?',
+    options: [
+      'Generating ambient music',
+      'Managing employee payroll',
+      'Classifying objects and making navigation decisions even under degraded communications',
+      'Optimizing social media ads',
+    ],
+    explanation: 'Processing at the edge enables autonomous operation when network links are intermittent.',
+  },
+  lattice_4: {
+    question: 'What oversight principle does Lattice OS uphold in critical operations?',
+    options: [
+      'Complete absence of logs',
+      'Operation without any visual interface',
+      'Exclusive reliance on paper',
+      'A single human operator supervising multiple autonomous systems (human-on-the-loop)',
+    ],
+    explanation: 'It multiplies operational capacity while keeping human oversight and authorization.',
+  },
+
+  // Fury Drone
+  fury_1: {
+    question: "What type of platform is Anduril's Fury (YFQ-44A)?",
+    options: [
+      'A high-performance autonomous Collaborative Combat Aircraft (CCA)',
+      'A pocket recreational drone for wedding photography',
+      'A civilian weather satellite',
+      'An urban electric passenger vehicle',
+    ],
+    explanation: 'Fury is an autonomous aircraft designed to operate alongside crewed aircraft.',
+  },
+  fury_2: {
+    question: 'Which Anduril software provides mission autonomy for Fury?',
+    options: [
+      'Stripe Radar',
+      'Lattice for Mission Autonomy',
+      'Amazon S3',
+      'GeForce Experience',
+    ],
+    explanation: "Lattice coordinates Fury's tactical autonomy and in-flight collaboration.",
+  },
+  fury_3: {
+    question: 'Why does the collaborative autonomous aircraft approach like Fury lower strategic costs?',
+    options: [
+      'Because they require no fuel',
+      'Because they are discarded after a single second',
+      'Because they are built faster and at a fraction of the cost of traditional crewed fighters',
+      'Because they only fly indoors',
+    ],
+    explanation: 'Modular manufacturing and software-centric design accelerate production and scale.',
+  },
+  fury_4: {
+    question: "What advantage does Fury's modular architecture provide?",
+    options: [
+      'It prevents software updates',
+      'It caps top speed at 20 km/h',
+      'It eliminates sensors',
+      'It allows swapping payloads and sensors depending on the mission type',
+    ],
+    explanation: 'Modularity makes it easy to adapt sensors and capabilities without redesigning the airframe.',
+  },
+
+  // Ghost
+  ghost_1: {
+    question: "What operational characteristic distinguishes Anduril's Ghost drone?",
+    options: [
+      'An autonomous tactical reconnaissance drone with an extremely quiet acoustic signature',
+      'A super-heavy interplanetary rocket',
+      'A wall-mounted home battery',
+      'A quantum computing system',
+    ],
+    explanation: 'Ghost is a portable, quiet, and rugged autonomous helicopter built for surveillance.',
+  },
+  ghost_2: {
+    question: 'How is Ghost designed to enable rapid field deployment?',
+    options: [
+      'It requires a 3 km runway',
+      'It is foldable, portable, and capable of vertical takeoff and landing (VTOL) without a runway',
+      'It needs a port crane',
+      'It must be launched from a train',
+    ],
+    explanation: 'Its foldable VTOL design allows a single operator to deploy it in minutes.',
+  },
+  ghost_3: {
+    question: 'What advantage does quiet electric propulsion provide for Ghost?',
+    options: [
+      'It increases noise for deterrence',
+      'It prevents night flight',
+      'It reduces acoustic and thermal detectability during reconnaissance missions',
+      'It requires heavy aviation fuel',
+    ],
+    explanation: 'Low noise and heat signatures improve operational stealth.',
+  },
+  ghost_4: {
+    question: 'What autonomous capability does Ghost provide via Lattice when GPS signal is lost?',
+    options: [
+      'It shuts down immediately',
+      'It mails itself back to the manufacturer',
+      'It stops recording data',
+      'Onboard visual navigation and computer vision processing',
+    ],
+    explanation: 'Ghost uses edge computer vision to keep operating without GPS.',
+  },
+
+  // Altius
+  altius_1: {
+    question: "What characterizes Anduril's Altius family of aerial systems?",
+    options: [
+      'Tube-launched autonomous air vehicles for multi-mission roles (reconnaissance, comms relay, effects)',
+      'Urban electric delivery trucks',
+      'A subscription payments platform',
+      'Financial mainframe servers',
+    ],
+    explanation: 'Altius (Agile-Launched, Tactically-Integrated Unmanned System) is versatile and launchable from air, sea, or land.',
+  },
+  altius_2: {
+    question: 'From which platforms can an Altius system be launched?',
+    options: [
+      'Exclusively from nuclear submarines',
+      'From land, ground vehicles, ships, helicopters, or fixed-wing aircraft',
+      'Only from space stations',
+      'Solely by hand throwing',
+    ],
+    explanation: 'Its standardized launch tube enables multi-domain deployment.',
+  },
+  altius_3: {
+    question: 'How can multiple Altius units operate together?',
+    options: [
+      'With no coordination whatsoever',
+      'Tethered together by fiber cable',
+      'In a collaborative swarm coordinated through Lattice OS',
+      'Controlled via FM radio broadcasts',
+    ],
+    explanation: 'Multiple Altius units can collaborate over a network to cover wide areas.',
+  },
+  altius_4: {
+    question: "What capability does Altius's modular interchangeable nose architecture provide?",
+    options: [
+      'It only changes the exterior paint color',
+      'It prevents autonomous flight',
+      'It limits range to 100 meters',
+      'It allows equipping optical sensors, communication relays, or mission-specific payloads',
+    ],
+    explanation: 'Its modularity enables rapid mission reconfiguration in the field.',
+  },
+
+  // === MODERNA ===
+  // mRNA Platform
+  mrna_1: {
+    question: "How does Moderna's messenger RNA (mRNA) platform essentially work?",
+    options: [
+      'It delivers temporary genetic instructions so cells produce therapeutic proteins',
+      'It injects metal microchips into the bloodstream',
+      'It permanently alters DNA inside the cell nucleus',
+      'It replaces blood with saline solution',
+    ],
+    explanation: 'mRNA acts like temporary "biological software" instructing cells to manufacture a target protein.',
+  },
+  mrna_2: {
+    question: 'What microscopic carrier protects and delivers mRNA into cells?',
+    options: [
+      'Stainless-steel capsules',
+      'Lipid nanoparticles (LNPs)',
+      'Solid carbon fibers',
+      'Quartz crystals',
+    ],
+    explanation: 'Lipid nanoparticles shield the fragile mRNA molecule and facilitate cellular uptake.',
+  },
+  mrna_3: {
+    question: "What major strategic advantage does Moderna's digitized mRNA platform approach offer?",
+    options: [
+      'Eliminating clinical trials',
+      'Bypassing all health regulations',
+      'Designing new therapeutic candidates much faster by reusing the same core technology',
+      'Manufacturing without sterile laboratories',
+    ],
+    explanation: 'Changing the mRNA sequence enables creating new candidates with standardized processes.',
+  },
+  mrna_4: {
+    question: 'What happens to the mRNA molecule after the cell reads its instructions?',
+    options: [
+      'It remains permanently in the body',
+      'It turns into metal',
+      'It replicates endlessly without control',
+      'It is naturally broken down by cellular enzymes within a short time',
+    ],
+    explanation: 'mRNA is transient and degrades naturally after fulfilling its role.',
+  },
+};

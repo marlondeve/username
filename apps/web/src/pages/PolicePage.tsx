@@ -4,19 +4,20 @@ import {
   COMPANIES,
   PoliceAlert,
   formatGameCountdown,
-  formatMC,
   toCents,
 } from '@meritum/protocol';
 import { useGameSocket } from '../useGameSocket.js';
 import { CompanyLogo } from '../components/CompanyLogo.js';
 import { soundFX } from '../sound.js';
 import { withBase } from '../basePath.js';
+import { useI18n } from '../i18n.js';
 
 type PoliceTab = 'OPEN' | 'IGNORED' | 'FINED';
 
 const FINE_PRESETS = ['50', '100', '150', '200', '300'] as const;
 
 export const PolicePage: React.FC = () => {
+  const { isEn, tr, tPhaseShort, tCornerTheme, tMc, tTime } = useI18n();
   const [searchParams] = useSearchParams();
   const initialSession = searchParams.get('session') || undefined;
 
@@ -102,7 +103,7 @@ export const PolicePage: React.FC = () => {
         body: JSON.stringify({ role: 'POLICE', pin: pinInput, sessionId: initialSession }),
       }).then((r) => r.json());
       if (!res.ok) {
-        setAuthError(res.error || 'PIN de Policía inválido');
+        setAuthError(res.error || tr('PIN de Policía inválido', 'Invalid Police PIN'));
         return;
       }
       setToken(res.token);
@@ -126,22 +127,26 @@ export const PolicePage: React.FC = () => {
             </span>
             <div>
               <div className="font-display text-lg font-black text-blue-300">
-                POLICÍA DEL MERCADO (/police)
+                {tr('POLICÍA DEL MERCADO (/police)', 'MARKET POLICE (/police)')}
               </div>
               <div className="text-[11px] text-slate-400">
-                Consola Móvil de Detección y Multas
+                {tr(
+                  'Consola Móvil de Detección y Multas',
+                  'Mobile Detection & Fines Console'
+                )}
               </div>
             </div>
           </div>
 
           <p className="mt-3 text-xs leading-relaxed text-slate-300">
-            Recibe alertas en vivo cuando una empresa falle una opción poco ética o sea detectada al
-            hackear un servidor, y decide libremente el monto y el momento de cobrar multas
-            obligatorias.
+            {tr(
+              'Recibe alertas en vivo cuando una empresa falle una opción poco ética o sea detectada al hackear un servidor, y decide libremente el monto y el momento de cobrar multas obligatorias.',
+              'Receive live alerts whenever a company fails an unethical choice or is caught hacking a server, and freely decide the amount and timing of mandatory fines.'
+            )}
           </p>
 
           <label className="mt-5 block text-xs font-bold uppercase text-slate-300">
-            PIN de Policía
+            {tr('PIN de Policía', 'Police PIN')}
           </label>
           <input
             data-testid="police-pin-input"
@@ -162,7 +167,7 @@ export const PolicePage: React.FC = () => {
             type="submit"
             className="btn-primary mt-5 w-full py-3 text-sm font-black"
           >
-            🚔 Acceder a Consola Policial
+            {tr('🚔 Acceder a Consola Policial', '🚔 Access Police Console')}
           </button>
         </form>
       </div>
@@ -193,12 +198,21 @@ export const PolicePage: React.FC = () => {
     sessionView.phase !== 'FINISHED';
 
   const getAmountStr = (alertId: string) => fineAmounts[alertId] ?? '150';
+  const getAlertTitle = (alert: PoliceAlert) =>
+    isEn && alert.titleEn ? alert.titleEn : alert.title;
+  const getAlertDetail = (alert: PoliceAlert) =>
+    isEn && alert.detailEn ? alert.detailEn : alert.detail;
 
   const handleIssueFine = async (alert: PoliceAlert) => {
     if (submittingId) return;
     const rawMc = Number(getAmountStr(alert.id));
     if (!Number.isFinite(rawMc) || rawMc <= 0) {
-      setLastError('Ingresa un monto de multa válido mayor a 0 MC.');
+      setLastError(
+        tr(
+          'Ingresa un monto de multa válido mayor a 0 MC.',
+          'Enter a valid fine amount greater than 0 MC.'
+        )
+      );
       return;
     }
     setSubmittingId(alert.id);
@@ -216,11 +230,18 @@ export const PolicePage: React.FC = () => {
       if (ack.ok && ack.data) {
         const compName = COMPANIES[alert.companyId].shortName;
         setStatusMsg(
-          `⚖️ Multa obligatoria de ${formatMC(toCents(rawMc))} aplicada a ${compName}.${
-            ack.data.unpaidReceivableCents > 0
-              ? ` (Efectivo: ${formatMC(ack.data.paidCashCents)} • Mora: ${formatMC(ack.data.unpaidReceivableCents)})`
-              : ''
-          }`
+          tr(
+            `⚖️ Multa obligatoria de ${tMc(toCents(rawMc))} aplicada a ${compName}.${
+              ack.data.unpaidReceivableCents > 0
+                ? ` (Efectivo: ${tMc(ack.data.paidCashCents)} • Mora: ${tMc(ack.data.unpaidReceivableCents)})`
+                : ''
+            }`,
+            `⚖️ Mandatory fine of ${tMc(toCents(rawMc))} issued to ${compName}.${
+              ack.data.unpaidReceivableCents > 0
+                ? ` (Cash: ${tMc(ack.data.paidCashCents)} • Arrears: ${tMc(ack.data.unpaidReceivableCents)})`
+                : ''
+            }`
+          )
         );
         if (popupAlertId === alert.id) {
           setPopupAlertId(null);
@@ -242,8 +263,14 @@ export const PolicePage: React.FC = () => {
       if (ack.ok) {
         setStatusMsg(
           reopen
-            ? `↩ Alerta de ${COMPANIES[alert.companyId].shortName} reactivada en cola principal.`
-            : `🗂 Alerta de ${COMPANIES[alert.companyId].shortName} archivada (puedes emitir la multa más adelante si lo decides).`
+            ? tr(
+                `↩ Alerta de ${COMPANIES[alert.companyId].shortName} reactivada en cola principal.`,
+                `↩ Alert for ${COMPANIES[alert.companyId].shortName} reopened in main queue.`
+              )
+            : tr(
+                `🗂 Alerta de ${COMPANIES[alert.companyId].shortName} archivada (puedes emitir la multa más adelante si lo decides).`,
+                `🗂 Alert for ${COMPANIES[alert.companyId].shortName} archived (you can still issue the fine later if you decide to).`
+              )
         );
         if (popupAlertId === alert.id) {
           setPopupAlertId(null);
@@ -283,8 +310,10 @@ export const PolicePage: React.FC = () => {
                 </span>
               </div>
               <div className="mt-0.5 text-[10px] text-slate-400 font-mono-num">
-                Ronda {alert.roundId} • Efectivo actual:{' '}
-                <strong className="text-emerald-300">{formatMC(teamCash)}</strong>
+                {tr('Ronda', 'Round')} {alert.roundId}
+                {alert.createdAt ? ` • ${tTime(alert.createdAt)}` : ''} •{' '}
+                {tr('Efectivo actual', 'Current cash')}:{' '}
+                <strong className="text-emerald-300">{tMc(teamCash)}</strong>
               </div>
             </div>
           </div>
@@ -295,13 +324,15 @@ export const PolicePage: React.FC = () => {
                 : 'bg-rose-500/25 text-rose-200 border border-rose-400/50'
             }`}
           >
-            {isHack ? '👾 Hackeo' : `🚨 ${alert.sourceCorner ?? 'Ética'}`}
+            {isHack
+              ? tr('👾 Hackeo', '👾 Hack')
+              : `🚨 ${alert.sourceCorner ? tCornerTheme(alert.sourceCorner) : tr('Ética', 'Ethics')}`}
           </span>
         </div>
 
         <div className="rounded-xl bg-slate-950/90 border border-slate-800 px-2.5 py-2 text-[11px] leading-snug text-slate-200">
-          <div className="font-bold text-white">{alert.title}</div>
-          <div className="mt-0.5 text-slate-300">{alert.detail}</div>
+          <div className="font-bold text-white">{getAlertTitle(alert)}</div>
+          <div className="mt-0.5 text-slate-300">{getAlertDetail(alert)}</div>
         </div>
 
         {/* Custom Fine Amount Controls */}
@@ -344,7 +375,7 @@ export const PolicePage: React.FC = () => {
               onChange={(e) =>
                 setFineReasons((prev) => ({ ...prev, [alert.id]: e.target.value }))
               }
-              placeholder="Motivo de la multa (opcional)..."
+              placeholder={tr('Motivo de la multa (opcional)...', 'Fine reason (optional)...')}
               className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[11px] text-white placeholder:text-slate-500"
             />
           </div>
@@ -357,7 +388,9 @@ export const PolicePage: React.FC = () => {
               onClick={() => handleIssueFine(alert)}
               className="rounded-xl bg-gradient-to-r from-rose-600 to-red-600 py-2 text-xs font-black text-white shadow hover:from-rose-500 hover:to-red-500 disabled:opacity-45"
             >
-              {isBusy ? 'Cobrando...' : `⚖️ Multar ${amountVal || '0'} MC`}
+              {isBusy
+                ? tr('Cobrando...', 'Charging...')
+                : tr(`⚖️ Multar ${amountVal || '0'} MC`, `⚖️ Fine ${amountVal || '0'} MC`)}
             </button>
 
             {isArchived ? (
@@ -368,7 +401,7 @@ export const PolicePage: React.FC = () => {
                 onClick={() => handleArchiveAlert(alert, true)}
                 className="btn-secondary py-2 text-xs font-bold"
               >
-                ↩ Volver a Activas
+                {tr('↩ Volver a Activas', '↩ Reopen to Active')}
               </button>
             ) : (
               <button
@@ -378,7 +411,7 @@ export const PolicePage: React.FC = () => {
                 onClick={() => handleArchiveAlert(alert, false)}
                 className="btn-secondary py-2 text-xs font-bold"
               >
-                🗂 Archivar (Sin multar)
+                {tr('🗂 Archivar (Sin multar)', '🗂 Archive (No fine)')}
               </button>
             )}
           </div>
@@ -401,13 +434,13 @@ export const PolicePage: React.FC = () => {
             </span>
             <div className="min-w-0 leading-tight">
               <div className="font-display text-xs font-black tracking-wide text-blue-300 truncate">
-                POLICÍA DEL MERCADO
+                {tr('POLICÍA DEL MERCADO', 'MARKET POLICE')}
               </div>
               <div className="flex items-center gap-1.5 text-[10px] text-slate-300 font-mono-num">
                 <span>R{sessionView.currentRoundId}</span>
                 <span>•</span>
                 <span className="font-bold text-amber-300">
-                  {sessionView.paused ? 'PAUSA' : sessionView.phase}
+                  {sessionView.paused ? tr('PAUSA', 'PAUSED') : tPhaseShort(sessionView.phase)}
                 </span>
                 <span>•</span>
                 <span className="text-cyan-300">
@@ -430,7 +463,10 @@ export const PolicePage: React.FC = () => {
                   ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
                   : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
               }`}
-              title="Cambiar entre Sala Oficial y Demo"
+              title={tr(
+                'Cambiar entre Sala Oficial y Demo',
+                'Switch between Official and Demo rooms'
+              )}
             >
               {sessionView.joinCode}
             </button>
@@ -439,7 +475,7 @@ export const PolicePage: React.FC = () => {
               data-testid="police-mute-toggle"
               onClick={() => setMuted((m) => !m)}
               className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs"
-              title="Activar / Silenciar alarma policial"
+              title={tr('Activar / Silenciar alarma policial', 'Mute / Unmute police alarm')}
             >
               {muted ? '🔇' : '🔊'}
             </button>
@@ -454,19 +490,25 @@ export const PolicePage: React.FC = () => {
         {/* Compact KPI Strip */}
         <div className="mt-2 grid grid-cols-3 gap-1.5 text-center font-mono-num text-[10px]">
           <div className="rounded-lg border border-rose-500/40 bg-rose-950/35 py-1">
-            <div className="text-[8px] font-sans uppercase text-rose-300">Alertas Activas</div>
+            <div className="text-[8px] font-sans uppercase text-rose-300">
+              {tr('Alertas Activas', 'Active Alerts')}
+            </div>
             <div data-testid="police-open-count" className="text-sm font-black text-white">
               {openAlerts.length}
             </div>
           </div>
           <div className="rounded-lg border border-slate-700 bg-slate-900/80 py-1">
-            <div className="text-[8px] font-sans uppercase text-slate-400">Archivadas</div>
+            <div className="text-[8px] font-sans uppercase text-slate-400">
+              {tr('Archivadas', 'Archived')}
+            </div>
             <div className="text-sm font-black text-slate-200">{ignoredAlerts.length}</div>
           </div>
           <div className="rounded-lg border border-blue-500/40 bg-blue-950/35 py-1">
-            <div className="text-[8px] font-sans uppercase text-blue-300">Total Multado</div>
+            <div className="text-[8px] font-sans uppercase text-blue-300">
+              {tr('Total Multado', 'Total Fined')}
+            </div>
             <div className="text-sm font-black text-blue-200">
-              {formatMC(totalFinedCents, false)} MC
+              {tMc(totalFinedCents)}
             </div>
           </div>
         </div>
@@ -508,12 +550,13 @@ export const PolicePage: React.FC = () => {
               >
                 <div className="text-3xl">🛡️</div>
                 <div className="mt-2 font-display text-xs font-black uppercase text-blue-300">
-                  Radar Policial en Escucha
+                  {tr('Radar Policial en Escucha', 'Police Radar Listening')}
                 </div>
                 <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                  Aún no hay detecciones pendientes. Aquí saltará una alerta automática cada vez que
-                  una empresa falle una opción poco ética o sea detectada (20%) hackeando un
-                  servidor.
+                  {tr(
+                    'Aún no hay detecciones pendientes. Aquí saltará una alerta automática cada vez que una empresa falle una opción poco ética o sea detectada (20%) hackeando un servidor.',
+                    'No pending detections yet. An automatic alert will pop up here whenever a company fails an unethical choice or is caught (20%) hacking a server.'
+                  )}
                 </p>
               </div>
             ) : (
@@ -526,8 +569,10 @@ export const PolicePage: React.FC = () => {
           <>
             {ignoredAlerts.length === 0 ? (
               <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 text-center text-xs text-slate-400">
-                No tienes alertas archivadas. Las alertas que decidas no multar aún quedan aquí por
-                si decides cobrar la multa más adelante.
+                {tr(
+                  'No tienes alertas archivadas. Las alertas que decidas no multar aún quedan aquí por si decides cobrar la multa más adelante.',
+                  'You have no archived alerts. Alerts you choose not to fine yet stay here in case you decide to issue the fine later.'
+                )}
               </div>
             ) : (
               ignoredAlerts.map((a) => renderAlertCard(a, true))
@@ -539,7 +584,10 @@ export const PolicePage: React.FC = () => {
           <>
             {finedAlerts.length === 0 ? (
               <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 text-center text-xs text-slate-400">
-                Todavía no has emitido ninguna multa en esta partida.
+                {tr(
+                  'Todavía no has emitido ninguna multa en esta partida.',
+                  'You have not issued any fines in this match yet.'
+                )}
               </div>
             ) : (
               finedAlerts.map((a) => {
@@ -556,18 +604,22 @@ export const PolicePage: React.FC = () => {
                         <span className="truncate">{comp.name}</span>
                       </span>
                       <span className="font-mono-num font-black text-rose-300 shrink-0">
-                        -{formatMC(a.finedAmountCents ?? 0)}
+                        -{tMc(a.finedAmountCents ?? 0)}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-300">{a.fineReason || a.title}</div>
+                    <div className="text-[11px] text-slate-300">
+                      {a.fineReason || getAlertTitle(a)}
+                    </div>
                     <div className="flex items-center justify-between font-mono-num text-[10px] text-slate-400">
                       <span>
-                        Infracción R{a.roundId} → Multada R{a.finedAtRound ?? a.roundId}
+                        {tr('Infracción', 'Offense')} R{a.roundId} → {tr('Multada', 'Fined')} R
+                        {a.finedAtRound ?? a.roundId}
+                        {a.finedAt ? ` • ${tTime(a.finedAt)}` : ''}
                       </span>
                       <span>
-                        Ef:{formatMC(a.paidCashCents, false)}
+                        {tr('Ef', 'Cash')}:{tMc(a.paidCashCents, false)}
                         {a.unpaidReceivableCents > 0
-                          ? ` • Mora:${formatMC(a.unpaidReceivableCents, false)}`
+                          ? ` • ${tr('Mora', 'Arrears')}:${tMc(a.unpaidReceivableCents, false)}`
                           : ''}
                       </span>
                     </div>
@@ -583,9 +635,9 @@ export const PolicePage: React.FC = () => {
       <nav className="shrink-0 grid grid-cols-3 border-t border-slate-800 bg-slate-950/95 px-2 py-1.5 gap-1.5">
         {(
           [
-            ['OPEN', '🚨 Alertas', openAlerts.length],
-            ['IGNORED', '🗂 Archivadas', ignoredAlerts.length],
-            ['FINED', '✅ Multadas', finedAlerts.length],
+            ['OPEN', tr('🚨 Alertas', '🚨 Alerts'), openAlerts.length],
+            ['IGNORED', tr('🗂 Archivadas', '🗂 Archived'), ignoredAlerts.length],
+            ['FINED', tr('✅ Multadas', '✅ Fined'), finedAlerts.length],
           ] as const
         ).map(([tabKey, label, count]) => (
           <button
@@ -621,10 +673,16 @@ export const PolicePage: React.FC = () => {
                 </span>
                 <div className="min-w-0 leading-tight">
                   <div className="font-display text-[11px] font-black uppercase text-rose-300">
-                    ¡DETECCIÓN POLICIAL EN VIVO!
+                    {popupAlert.kind === 'SERVER_HACK_DETECTED'
+                      ? tr(
+                          '¡DETECCIÓN EN VIVO — HACKEO DE SERVIDOR!',
+                          'LIVE DETECTION — SERVER HACK!'
+                        )
+                      : tr('¡DETECCIÓN POLICIAL EN VIVO!', 'LIVE POLICE DETECTION!')}
                   </div>
                   <div className="text-sm font-black text-white truncate">
-                    {COMPANIES[popupAlert.companyId].name} • Ronda {popupAlert.roundId}
+                    {COMPANIES[popupAlert.companyId].name} • {tr('Ronda', 'Round')}{' '}
+                    {popupAlert.roundId}
                   </div>
                 </div>
               </div>
@@ -632,19 +690,22 @@ export const PolicePage: React.FC = () => {
             </div>
 
             <div className="rounded-xl border border-rose-500/40 bg-slate-900/95 p-3 text-xs space-y-1">
-              <div className="font-extrabold text-amber-300">{popupAlert.title}</div>
-              <div className="text-slate-100 leading-relaxed">{popupAlert.detail}</div>
+              <div className="font-extrabold text-amber-300">{getAlertTitle(popupAlert)}</div>
+              <div className="text-slate-100 leading-relaxed">{getAlertDetail(popupAlert)}</div>
               <div className="pt-1 font-mono-num text-[11px] text-emerald-300">
-                Efectivo actual de {COMPANIES[popupAlert.companyId].shortName}:{' '}
+                {tr(
+                  `Efectivo actual de ${COMPANIES[popupAlert.companyId].shortName}:`,
+                  `${COMPANIES[popupAlert.companyId].shortName} current cash:`
+                )}{' '}
                 <strong>
-                  {formatMC(sessionView.teams[popupAlert.companyId]?.cashCents ?? 0)}
+                  {tMc(sessionView.teams[popupAlert.companyId]?.cashCents ?? 0)}
                 </strong>
               </div>
             </div>
 
             <div className="space-y-2">
               <div className="text-[10px] font-bold uppercase text-slate-300">
-                Definir Multa Obligatoria (MC)
+                {tr('Definir Multa Obligatoria (MC)', 'Set Mandatory Fine (MC)')}
               </div>
               <div className="grid grid-cols-5 gap-1">
                 {FINE_PRESETS.map((preset) => (
@@ -682,7 +743,7 @@ export const PolicePage: React.FC = () => {
                   onChange={(e) =>
                     setFineReasons((prev) => ({ ...prev, [popupAlert.id]: e.target.value }))
                   }
-                  placeholder="Motivo de la multa (opcional)"
+                  placeholder={tr('Motivo de la multa (opcional)', 'Fine reason (optional)')}
                   className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
                 />
               </div>
@@ -694,7 +755,7 @@ export const PolicePage: React.FC = () => {
                 onClick={() => setPopupAlertId(null)}
                 className="btn-secondary py-2.5 text-xs font-bold"
               >
-                ⏸ Decidir Luego
+                {tr('⏸ Decidir Luego', '⏸ Decide Later')}
               </button>
               <button
                 type="button"
@@ -702,7 +763,10 @@ export const PolicePage: React.FC = () => {
                 onClick={() => handleIssueFine(popupAlert)}
                 className="rounded-xl bg-gradient-to-r from-rose-600 to-red-600 py-2.5 text-xs font-black text-white shadow-lg hover:from-rose-500 hover:to-red-500 disabled:opacity-45"
               >
-                ⚖️ Multar {getAmountStr(popupAlert.id) || '0'} MC
+                {tr(
+                  `⚖️ Multar ${getAmountStr(popupAlert.id) || '0'} MC`,
+                  `⚖️ Fine ${getAmountStr(popupAlert.id) || '0'} MC`
+                )}
               </button>
             </div>
           </div>

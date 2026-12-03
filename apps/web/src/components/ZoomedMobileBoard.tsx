@@ -4,10 +4,10 @@ import {
   COMPANY_IDS,
   CompanyId,
   PublicSessionView,
-  formatMC,
   getBoardLayoutMetrics,
 } from '@meritum/protocol';
 import { withBase } from '../basePath.js';
+import { useI18n } from '../i18n.js';
 import { deriveProductTileVisualState } from './tileTextures.js';
 
 export interface ZoomedMobileBoardProps {
@@ -28,6 +28,7 @@ export const ZoomedMobileBoard: React.FC<ZoomedMobileBoardProps> = ({
   onOpenFullBoard,
   onSelectActiveProduct,
 }) => {
+  const { isEn, tr, tMc } = useI18n();
   const tileCount = view.tiles.length;
   const myPos = view.teams[myCompanyId]?.position ?? 0;
   const [centerIndex, setCenterIndex] = useState<number>(myPos);
@@ -77,12 +78,12 @@ export const ZoomedMobileBoard: React.FC<ZoomedMobileBoardProps> = ({
               : '#a855f7';
       const tag =
         tile.type === 'START'
-          ? `+${formatMC(view.rules.lapBonusCents, false)} MC`
+          ? `+${tMc(view.rules.lapBonusCents, false)} MC`
           : tile.type === 'FISCAL_AUDIT'
-            ? 'CARTA'
+            ? tr('CARTA', 'CARD')
             : tile.type === 'CAPITAL_MARKET'
-              ? 'FACTURA'
-              : 'CARTA';
+              ? tr('FACTURA', 'INVOICE')
+              : tr('CARTA', 'CARD');
 
       return (
         <div
@@ -102,19 +103,23 @@ export const ZoomedMobileBoard: React.FC<ZoomedMobileBoardProps> = ({
             <span className="font-mono-num text-[9px] font-bold text-slate-400">#{tileIdx}</span>
             {isMyTile && (
               <span className="rounded-full bg-amber-400 px-1.5 py-[1px] text-[7px] font-black text-slate-950">
-                AQUÍ
+                {tr('AQUÍ', 'HERE')}
               </span>
             )}
           </div>
 
           <div className="text-center">
-            <div className="font-display text-sm font-black text-white leading-none">
+            <div
+              className={`font-display font-black text-white leading-none truncate px-0.5 ${
+                tile.type === 'FISCAL_AUDIT' && isEn ? 'text-[11px]' : 'text-sm'
+              }`}
+            >
               {tile.type === 'START'
-                ? 'START'
+                ? tr('INICIO', 'START')
                 : tile.type === 'FISCAL_AUDIT'
-                  ? 'GOBIERNO'
+                  ? tr('GOBIERNO', 'GOVERNMENT')
                   : tile.type === 'CAPITAL_MARKET'
-                    ? 'BANK'
+                    ? tr('BANCA', 'BANK')
                     : 'MARKET'}
             </div>
             <div
@@ -217,14 +222,17 @@ export const ZoomedMobileBoard: React.FC<ZoomedMobileBoardProps> = ({
           <span
             style={{ borderColor: company?.color ?? '#38bdf8' }}
             className="absolute left-0 top-0 inline-flex items-center gap-0.5 rounded border bg-slate-950 px-1 py-[1px] font-mono-num text-[8px] font-black text-white shadow-sm leading-none"
-            title={`Producto ${pState?.companyProductNumber ?? 1} de ${company?.shortName ?? ''} (Casilla #${tileIdx})`}
+            title={tr(
+              `Producto ${pState?.companyProductNumber ?? 1} de ${company?.shortName ?? ''} (Casilla #${tileIdx})`,
+              `Product ${pState?.companyProductNumber ?? 1} of ${company?.shortName ?? ''} (Tile #${tileIdx})`
+            )}
           >
             <span>P{pState?.companyProductNumber ?? 1}</span>
             <span className="text-[7px] font-bold text-slate-400">#{tileIdx}</span>
           </span>
           {isMyTile && (
             <span className="absolute right-0 top-0 rounded-full bg-amber-400 px-1.5 py-[1px] text-[7px] font-black text-slate-950 shadow">
-              TÚ
+              {tr('TÚ', 'YOU')}
             </span>
           )}
         </div>
@@ -242,15 +250,15 @@ export const ZoomedMobileBoard: React.FC<ZoomedMobileBoardProps> = ({
             <div className="mt-0.5 font-mono-num leading-none">
               {isActiveNow ? (
                 <span className="inline-block rounded bg-emerald-700 px-1.5 py-[2px] text-[9px] font-black text-white">
-                  R: {formatMC(pState.effectiveRentCents, false)} MC
+                  R: {tMc(pState.effectiveRentCents, false)} MC
                 </span>
               ) : isPendingAct ? (
                 <span className="inline-block rounded bg-slate-900 px-1.5 py-[2px] text-[8px] font-black text-sky-300">
-                  R+1: {formatMC(pState.nextRoundRentCents, false)} MC
+                  R+1: {tMc(pState.nextRoundRentCents, false)} MC
                 </span>
               ) : (
                 <span className="inline-block rounded bg-slate-200 px-1.5 py-[2px] text-[9px] font-extrabold text-slate-800">
-                  {formatMC(pState.priceCents)}
+                  {tMc(pState.priceCents)}
                 </span>
               )}
             </div>
@@ -321,7 +329,7 @@ export const ZoomedMobileBoard: React.FC<ZoomedMobileBoardProps> = ({
       <div className="mb-1.5 flex items-center justify-between gap-1.5">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="font-display text-[10px] font-black uppercase tracking-wider text-cyan-400 truncate">
-            🔍 Zoom Mesa (#{centerIndex}/{tileCount - 1})
+            🔍 {tr('Zoom Mesa', 'Board Zoom')} (#{centerIndex}/{tileCount - 1})
           </span>
           {!isCenteredOnMe && (
             <button
@@ -329,7 +337,7 @@ export const ZoomedMobileBoard: React.FC<ZoomedMobileBoardProps> = ({
               onClick={() => setCenterIndex(myPos)}
               className="rounded bg-amber-400/20 border border-amber-400/50 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-300"
             >
-              🎯 Mi Ficha
+              🎯 {tr('Mi Ficha', 'My Token')}
             </button>
           )}
         </div>
@@ -337,7 +345,7 @@ export const ZoomedMobileBoard: React.FC<ZoomedMobileBoardProps> = ({
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            aria-label="Casilla anterior"
+            aria-label={tr('Casilla anterior', 'Previous tile')}
             onClick={() => setCenterIndex((c) => wrapIdx(c - 1))}
             className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 active:bg-slate-800"
           >
@@ -345,7 +353,7 @@ export const ZoomedMobileBoard: React.FC<ZoomedMobileBoardProps> = ({
           </button>
           <button
             type="button"
-            aria-label="Casilla siguiente"
+            aria-label={tr('Casilla siguiente', 'Next tile')}
             onClick={() => setCenterIndex((c) => wrapIdx(c + 1))}
             className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 active:bg-slate-800"
           >
@@ -357,7 +365,7 @@ export const ZoomedMobileBoard: React.FC<ZoomedMobileBoardProps> = ({
             onClick={onOpenFullBoard}
             className="rounded border border-cyan-500/50 bg-cyan-950/60 px-2 py-0.5 text-[9px] font-extrabold text-cyan-300"
           >
-            🗺 Mesa
+            🗺 {tr('Mesa', 'Board')}
           </button>
         </div>
       </div>

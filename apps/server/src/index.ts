@@ -336,6 +336,8 @@ export async function createMeritumServer(options?: {
       realJoinCode: realSession!.joinCode,
       demoSessionId: demoSession!.id,
       demoJoinCode: demoSession!.joinCode,
+      language: realSession!.rules.language,
+      demoLanguage: demoSession!.rules.language,
     });
   });
 
@@ -431,24 +433,41 @@ export async function createMeritumServer(options?: {
       sessionId?: string;
     };
     const targetSession = findSessionByIdOrCode(sessionId);
+    const isEn = targetSession.rules.language === 'en';
 
     if (role === 'ADMIN') {
       if (pin !== adminPin) {
-        res.status(401).json({ ok: false, code: 'INVALID_PIN', error: 'PIN de Administración incorrecto.' });
+        res.status(401).json({
+          ok: false,
+          code: 'INVALID_PIN',
+          error: isEn ? 'Incorrect Admin PIN.' : 'PIN de Administración incorrecto.',
+        });
         return;
       }
     } else if (role === 'BANK') {
       if (pin !== bankPin) {
-        res.status(401).json({ ok: false, code: 'INVALID_PIN', error: 'PIN de Banca incorrecto.' });
+        res.status(401).json({
+          ok: false,
+          code: 'INVALID_PIN',
+          error: isEn ? 'Incorrect Bank PIN.' : 'PIN de Banca incorrecto.',
+        });
         return;
       }
     } else if (role === 'POLICE') {
       if (pin !== policePin) {
-        res.status(401).json({ ok: false, code: 'INVALID_PIN', error: 'PIN de Policía incorrecto.' });
+        res.status(401).json({
+          ok: false,
+          code: 'INVALID_PIN',
+          error: isEn ? 'Incorrect Police PIN.' : 'PIN de Policía incorrecto.',
+        });
         return;
       }
     } else if (role !== 'DISPLAY') {
-      res.status(400).json({ ok: false, code: 'INVALID_ROLE', error: 'Rol inválido.' });
+      res.status(400).json({
+        ok: false,
+        code: 'INVALID_ROLE',
+        error: isEn ? 'Invalid role.' : 'Rol inválido.',
+      });
       return;
     }
 
@@ -496,6 +515,7 @@ export async function createMeritumServer(options?: {
       ok: true,
       sessionId: targetSession.id,
       joinCode: targetSession.joinCode,
+      language: targetSession.rules.language,
       maxOperatorsPerTeam: MAX_OPERATORS_PER_TEAM,
       maxParticipantsPerTeam: MAX_OPERATORS_PER_TEAM,
       participantCounts,
@@ -547,16 +567,19 @@ export async function createMeritumServer(options?: {
       return;
     }
 
+    const targetSession = findSessionByIdOrCode(joinCode);
     if (!name || !name.trim() || !companyId || !COMPANY_IDS.includes(companyId)) {
+      const isEn = targetSession.rules.language === 'en';
       res.status(400).json({
         ok: false,
         code: 'INVALID_JOIN_PARAMS',
-        error: `Debes indicar tu nombre y seleccionar una de las ${COMPANY_IDS.length} empresas.`,
+        error: isEn
+          ? `Please enter your name and select one of the ${COMPANY_IDS.length} corporations.`
+          : `Debes indicar tu nombre y seleccionar una de las ${COMPANY_IDS.length} empresas.`,
       });
       return;
     }
 
-    const targetSession = findSessionByIdOrCode(joinCode);
     const joined = joinTeamParticipant(targetSession, {
       participantId,
       name: name.trim(),
@@ -1833,6 +1856,14 @@ export async function createMeritumServer(options?: {
           if (ack.ok) {
             await db.saveSession(session);
             broadcastSessionSync(session);
+            if (payload?.patch && 'language' in payload.patch) {
+              io.emit('session.language', {
+                sessionId: session.id,
+                joinCode: session.joinCode,
+                isDemo: session.isDemo,
+                language: session.rules.language,
+              });
+            }
           }
           cb?.(ack);
         } catch (err) {
@@ -2097,7 +2128,9 @@ export async function createMeritumServer(options?: {
           const preservedQr = demoSession?.display?.qr
             ? normalizeQrConfig(demoSession.display.qr)
             : undefined;
+          const preservedLanguage = demoSession?.rules?.language ?? 'es';
           demoSession = createIsolatedDemoSession();
+          demoSession.rules.language = preservedLanguage;
           if (preservedQr) {
             demoSession.display.qr = preservedQr;
           }
@@ -2114,11 +2147,13 @@ export async function createMeritumServer(options?: {
           const preservedQr = realSession?.display?.qr
             ? normalizeQrConfig(realSession.display.qr)
             : undefined;
+          const preservedLanguage = realSession?.rules?.language ?? 'es';
           realSession = createGameSession({
             id: 'ses_live_meritum',
             joinCode: 'MERITUM',
             name: 'Meritum Market Conquerors — Evento Oficial',
             isDemo: false,
+            rules: { language: preservedLanguage },
           });
           if (preservedQr) {
             realSession.display.qr = preservedQr;
