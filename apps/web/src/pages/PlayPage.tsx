@@ -82,6 +82,13 @@ export const PlayPage: React.FC = () => {
   const [serverCodeSubmitting, setServerCodeSubmitting] = useState(false);
   const [reassignFromTile, setReassignFromTile] = useState<number | null>(null);
   const [reassignSubmitting, setReassignSubmitting] = useState(false);
+  const [showHackModal, setShowHackModal] = useState(false);
+  const [hackCodeInput, setHackCodeInput] = useState<string>('');
+  const [hackTargetTile, setHackTargetTile] = useState<number | null>(null);
+  const [hackError, setHackError] = useState<string | null>(null);
+  const [hackSubmitting, setHackSubmitting] = useState(false);
+  const [recoveringUpgradeId, setRecoveringUpgradeId] = useState<string | null>(null);
+  const [dismissedHackedIds, setDismissedHackedIds] = useState<string[]>([]);
   const [dismissedRejectedLoanIds, setDismissedRejectedLoanIds] = useState<string[]>([]);
   const [dismissedSpectatorDilemmaId, setDismissedSpectatorDilemmaId] = useState<string | null>(
     null
@@ -233,6 +240,9 @@ export const PlayPage: React.FC = () => {
       setServerCodeInput('');
       setServerCodeError(null);
       setReassignFromTile(null);
+      setShowHackModal(false);
+      setHackCodeInput('');
+      setHackError(null);
     }
     if (sessionView.phase === 'ROLL' || sessionView.phase === 'FINISHED') {
       setResolvedBankDilemma(null);
@@ -503,12 +513,47 @@ export const PlayPage: React.FC = () => {
   );
 
   // Server purchase allowance: 1 purchasable server slot per own active product (freely assignable up to 4/product)
-  const pendingBankServerCount = (sessionView.teamServerUpgrades ?? []).filter(
+  const myTeamUpgrades = sessionView.teamServerUpgrades ?? [];
+  const pendingBankServerCount = myTeamUpgrades.filter(
     (u) => u.companyId === myCompanyId && u.status === 'PENDING_BANK'
   ).length;
+  const hackedBonusServersCount = myTeamUpgrades.filter(
+    (u) =>
+      u.status === 'HACKED' &&
+      u.hackedByCompanyId === myCompanyId &&
+      u.hackedToTileIndex !== undefined &&
+      u.hackedToTileIndex !== null
+  ).length;
+  const myHackedVictimUpgrades = myTeamUpgrades
+    .filter((u) => u.companyId === myCompanyId && u.status === 'HACKED')
+    .sort((a, b) => (b.hackedAt ?? '').localeCompare(a.hackedAt ?? ''));
+  const myShieldedServers = myTeamUpgrades
+    .filter(
+      (u) =>
+        u.companyId === myCompanyId &&
+        (u.status === 'RECOVERED_SHIELDED' || Boolean(u.shielded))
+    )
+    .sort((a, b) => (b.recoveredAt ?? '').localeCompare(a.recoveredAt ?? ''));
+  const myExecutedHacks = myTeamUpgrades
+    .filter(
+      (u) =>
+        u.hackedByCompanyId === myCompanyId &&
+        (u.status === 'HACKED' || u.status === 'RECOVERED_SHIELDED')
+    )
+    .sort((a, b) => (b.hackedAt ?? '').localeCompare(a.hackedAt ?? ''));
+  const unseenHackedVictim =
+    myHackedVictimUpgrades.find((u) => !dismissedHackedIds.includes(u.id)) ?? null;
+  const serverRecoveryCostCents = sessionView.rules.serverRecoveryCostCents ?? 7500;
+  const isServerHackingAllowed = sessionView.rules.allowServerHacking !== false;
+  const ownProductsWithServerSpace = ownActiveProducts.filter(
+    (p) => p.servers + p.pendingServersNextRound < sessionView.rules.maxServersPerProduct
+  );
+  const installedOwnServersTotal = ownActiveProducts.reduce(
+    (sum, p) => sum + p.servers + p.pendingServersNextRound,
+    0
+  );
   const teamCommittedServers =
-    ownActiveProducts.reduce((sum, p) => sum + p.servers + p.pendingServersNextRound, 0) +
-    pendingBankServerCount;
+    Math.max(0, installedOwnServersTotal - hackedBonusServersCount) + pendingBankServerCount;
   const serverAllowanceMax = ownActiveProducts.length;
   const remainingServerSlots = Math.max(0, serverAllowanceMax - teamCommittedServers);
 
@@ -755,6 +800,87 @@ export const PlayPage: React.FC = () => {
       }
     } finally {
       setServerCodeSubmitting(false);
+    }
+  };
+
+  const handleOpenHackModal = () => {
+    if (!isCaptain) return;
+    const defaultTarget = ownProductsWithServerSpace[0]?.tileIndex ?? null;
+    setHackTargetTile(defaultTarget);
+    setHackCodeInput('');
+    setHackError(null);
+    setShowHackModal(true);
+  };
+
+  const handleSubmitServerHack = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isCaptain || hackSubmitting) return;
+    const cleaned = hackCodeInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (cleaned.length !== 4) {
+      setHackError(
+        'El código debe tener exactamente 4 caracteres (letras mayúsculas y números).'
+      );
+      return;
+    }
+    setHackSubmitting(true);
+    setHackError(null);
+    try {
+      const ack = await emitAction<{
+        mode: 'STEAL' | 'SABOTAGE';
+        codeUsed: string;
+        victimCompanyId: CompanyId;
+        victimProductName: string;
+        targetProductName: string | null;
+        effectiveFromRound: number;
+      }>('server.hack', {
+        companyId: myCompanyId,
+        targetTileIndex: hackTargetTile,
+        code: cleaned,
+      });
+      if (ack.ok && ack.data) {
+        const victimName = COMPANIES[ack.data.victimCompanyId].shortName;
+        setFeedbackMsg(
+          ack.data.mode === 'STEAL' && ack.data.targetProductName
+            ? `👾 ¡Hackeo exitoso! Robaste 1 servidor (${cleaned}) de ${victimName} (${ack.data.victimProductName}) hacia ${ack.data.targetProductName} (efectivo R${ack.data.effectiveFromRound}).`
+            : `👾 ¡Sabotaje exitoso! Desactivaste 1 servidor (${cleaned}) de ${victimName} (${ack.data.victimProductName}) (efectivo R${ack.data.effectiveFromRound}).`
+        );
+        setShowHackModal(false);
+        setHackCodeInput('');
+        setHackError(null);
+      } else {
+        setHackError(ack.error || 'No se pudo hackear ese código de servidor.');
+      }
+    } finally {
+      setHackSubmitting(false);
+    }
+  };
+
+  const handleRecoverHackedServer = async (upgradeId: string) => {
+    if (!isCaptain || recoveringUpgradeId) return;
+    setRecoveringUpgradeId(upgradeId);
+    try {
+      const ack = await emitAction<{
+        codeUsed: string;
+        targetProductName: string;
+        costCents: number;
+        attackerCompanyId: CompanyId | null;
+        attackerLostServer: boolean;
+        effectiveFromRound: number;
+      }>('server.recover', {
+        companyId: myCompanyId,
+        upgradeId,
+      });
+      if (ack.ok && ack.data) {
+        const fromAttacker =
+          ack.data.attackerLostServer && ack.data.attackerCompanyId
+            ? ` (retirado de ${COMPANIES[ack.data.attackerCompanyId].shortName})`
+            : '';
+        setFeedbackMsg(
+          `🛡️ ¡Servidor recuperado y blindado por ${formatMC(ack.data.costCents)} en ${ack.data.targetProductName}${fromAttacker}! Nunca más podrá ser robado (efectivo R${ack.data.effectiveFromRound}).`
+        );
+      }
+    } finally {
+      setRecoveringUpgradeId(null);
     }
   };
 
@@ -1011,11 +1137,12 @@ export const PlayPage: React.FC = () => {
         }
       />
 
-      {/* ZONE 3: COMPACT ALERT / SPECTATOR / INCOMING OFFER / MORA STRIP */}
+      {/* ZONE 3: COMPACT ALERT / SPECTATOR / INCOMING OFFER / MORA / HACK STRIP */}
       {(isSpectator ||
         lastError ||
         feedbackMsg ||
         myTeam.inDefault ||
+        unseenHackedVictim ||
         (incomingOffers.length > 0 && activeTab !== 'MARKET')) && (
         <div className="shrink-0 space-y-1 px-2.5 pt-1.5">
           {isSpectator && (
@@ -1072,6 +1199,61 @@ export const PlayPage: React.FC = () => {
               <span>📩 Tienes {incomingOffers.length} oferta(s) de 25% pendiente</span>
               <span className="underline text-amber-300">Responder →</span>
             </button>
+          )}
+
+          {unseenHackedVictim && (
+            <div
+              data-testid="play-hacked-victim-banner"
+              className="flex items-center justify-between gap-2 rounded-lg border border-fuchsia-500/65 bg-fuchsia-950/75 px-2.5 py-1.5 text-[10px] font-bold text-fuchsia-100"
+            >
+              <span className="truncate">
+                👾 ¡ALERTA!{' '}
+                <strong className="text-fuchsia-300">
+                  {unseenHackedVictim.hackedByCompanyId
+                    ? COMPANIES[unseenHackedVictim.hackedByCompanyId].shortName
+                    : 'Un rival'}
+                </strong>{' '}
+                hackeó tu servidor ({unseenHackedVictim.codeUsed}) en{' '}
+                {sessionView.products[unseenHackedVictim.tileIndex]?.name ??
+                  `#${unseenHackedVictim.tileIndex}`}
+              </span>
+              <div className="flex items-center gap-1 shrink-0">
+                {isCaptain && sessionView.phase === 'INVEST' && !myTeam.inDefault ? (
+                  <button
+                    type="button"
+                    data-testid={`play-banner-recover-${unseenHackedVictim.id}`}
+                    disabled={
+                      !connected ||
+                      recoveringUpgradeId !== null ||
+                      availableCash < serverRecoveryCostCents ||
+                      ownProductsWithServerSpace.length === 0
+                    }
+                    onClick={() => handleRecoverHackedServer(unseenHackedVictim.id)}
+                    className="rounded bg-emerald-600 px-2 py-0.5 text-[9px] font-black text-white hover:bg-emerald-500 disabled:opacity-45"
+                    title={`Pagar ${formatMC(serverRecoveryCostCents)} para recuperar y blindar permanentemente`}
+                  >
+                    🛡️ Recuperar ({formatMC(serverRecoveryCostCents, false)} MC)
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('ASSETS')}
+                    className="rounded bg-emerald-900/80 px-1.5 py-0.5 text-[9px] text-emerald-200 underline"
+                  >
+                    Ver →
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDismissedHackedIds((prev) => [...prev, unseenHackedVictim.id])
+                  }
+                  className="rounded bg-fuchsia-900/80 px-1.5 py-0.5 text-[9px] text-fuchsia-200 hover:text-white"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
           )}
         </div>
       )}
@@ -1438,15 +1620,29 @@ export const PlayPage: React.FC = () => {
                   </section>
                 )}
 
-                {/* Quick Server Purchase (1 per active own product, freely assignable up to 4/product) */}
+                {/* Quick Server Purchase & Rival Server Hack */}
                 <section className="glass-card flex-1 p-2.5 flex flex-col min-h-0">
                   <div className="flex items-center justify-between gap-1">
                     <span className="font-display text-[10px] font-extrabold uppercase text-cyan-400 truncate">
                       🖥 Servidores • Cupo {teamCommittedServers}/{serverAllowanceMax}
                     </span>
-                    <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300 shrink-0">
-                      {formatMC(sessionView.rules.serverPriceCents, false)} MC • +50%
-                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {isServerHackingAllowed && (
+                        <button
+                          type="button"
+                          data-testid="play-turn-hack-server-btn"
+                          disabled={!connected || !isCaptain || myTeam.inDefault}
+                          onClick={handleOpenHackModal}
+                          className="rounded-md border border-fuchsia-400/60 bg-fuchsia-950/75 px-1.5 py-0.5 text-[9px] font-black text-fuchsia-200 hover:bg-fuchsia-900/80 disabled:opacity-50"
+                          title="Hackear un servidor activado por otra empresa usando su código de 4 caracteres"
+                        >
+                          👾 Hackear
+                        </button>
+                      )}
+                      <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
+                        {formatMC(sessionView.rules.serverPriceCents, false)} MC • +50%
+                      </span>
+                    </div>
                   </div>
 
                   {ownActiveProducts.length === 0 ? (
@@ -1666,6 +1862,9 @@ export const PlayPage: React.FC = () => {
             <div className="grid grid-cols-1 gap-1.5">
               {ownAllProducts.map((prod) => {
                 const totalSrv = prod.servers + prod.pendingServersNextRound;
+                const shieldedCount = myShieldedServers.filter(
+                  (u) => u.tileIndex === prod.tileIndex
+                ).length;
                 const ownBlocks = prod.blocks.filter(
                   (b) => b.ownerCompanyId === myCompanyId
                 ).length;
@@ -1715,6 +1914,14 @@ export const PlayPage: React.FC = () => {
                           {formatMC(Math.round(prod.baseRentCents * (1 + 0.5 * totalSrv)))}
                         </strong>
                         {prod.active && ` • 🖥 ${totalSrv}/${sessionView.rules.maxServersPerProduct} • ${ownBlocks * 25}%`}
+                        {shieldedCount > 0 && (
+                          <span
+                            className="ml-1 rounded bg-emerald-500/20 px-1 py-[0.5px] text-[9px] font-black text-emerald-300"
+                            title="Servidor recuperado y blindado (inmune a robos)"
+                          >
+                            🛡️×{shieldedCount}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -1806,6 +2013,158 @@ export const PlayPage: React.FC = () => {
                 );
               })}
             </div>
+
+            {(isServerHackingAllowed ||
+              myHackedVictimUpgrades.length > 0 ||
+              myShieldedServers.length > 0 ||
+              myExecutedHacks.length > 0) && (
+              <section
+                data-testid="play-assets-hack-card"
+                className="rounded-xl border border-fuchsia-500/50 bg-gradient-to-r from-fuchsia-950/60 via-purple-950/50 to-slate-950/90 p-2.5 text-xs space-y-2"
+              >
+                {isServerHackingAllowed && (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-display text-[10px] font-extrabold uppercase text-fuchsia-300">
+                        👾 Hackear Servidor Rival (0 MC)
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-slate-300 leading-snug">
+                        {ownProductsWithServerSpace.length > 0
+                          ? 'Ingresa el código de 4 caracteres activado por otra empresa para robar su servidor a uno de tus productos activos.'
+                          : 'Ingresa el código de 4 caracteres activado por otra empresa para sabotear/desactivar su servidor (activa un producto propio para robarlo).'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="play-assets-hack-server-btn"
+                      disabled={
+                        !connected ||
+                        !isCaptain ||
+                        myTeam.inDefault ||
+                        sessionView.phase !== 'INVEST'
+                      }
+                      onClick={handleOpenHackModal}
+                      className="shrink-0 rounded-lg border border-fuchsia-400/70 bg-fuchsia-600/85 px-2.5 py-1.5 text-[10px] font-black text-white shadow hover:bg-fuchsia-500 disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      {isSpectator
+                        ? '👁 Solo ver'
+                        : sessionView.phase !== 'INVEST'
+                          ? 'Fase INVEST'
+                          : '👾 Hackear'}
+                    </button>
+                  </div>
+                )}
+
+                {myHackedVictimUpgrades.length > 0 && (
+                  <div
+                    data-testid="play-recoverable-servers-list"
+                    className="space-y-1.5 border-t border-fuchsia-500/25 pt-2"
+                  >
+                    <div className="flex items-center justify-between text-[10px] font-extrabold uppercase text-rose-300">
+                      <span>⚠ Servidores Hackeados — Recuperables</span>
+                      <span className="font-mono-num text-emerald-300">
+                        Blindaje: {formatMC(serverRecoveryCostCents)}
+                      </span>
+                    </div>
+                    {myHackedVictimUpgrades.map((h) => {
+                      const canRecoverNow =
+                        connected &&
+                        isCaptain &&
+                        !myTeam.inDefault &&
+                        sessionView.phase === 'INVEST' &&
+                        availableCash >= serverRecoveryCostCents &&
+                        ownProductsWithServerSpace.length > 0 &&
+                        recoveringUpgradeId === null;
+                      return (
+                        <div
+                          key={`vic_${h.id}`}
+                          data-testid={`play-hacked-server-item-${h.id}`}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/50 bg-rose-950/65 px-2.5 py-1.5 text-[10px]"
+                        >
+                          <div className="min-w-0 flex-1 text-rose-100">
+                            <div className="font-bold truncate">
+                              👾{' '}
+                              {h.hackedByCompanyId
+                                ? COMPANIES[h.hackedByCompanyId].shortName
+                                : 'Rival'}{' '}
+                              hackeó <strong className="font-mono-num">{h.codeUsed}</strong> en{' '}
+                              {sessionView.products[h.tileIndex]?.name ?? `#${h.tileIndex}`}
+                            </div>
+                            <div className="text-[9px] text-rose-200/85">
+                              Paga {formatMC(serverRecoveryCostCents)} en INVEST para recuperarlo y blindarlo (no podrá volver a ser robado).
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            data-testid={`play-recover-server-btn-${h.id}`}
+                            disabled={!canRecoverNow}
+                            onClick={() => handleRecoverHackedServer(h.id)}
+                            className="shrink-0 rounded-lg border border-emerald-400/70 bg-emerald-600 px-2.5 py-1.5 text-[10px] font-black text-white shadow hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed"
+                          >
+                            {recoveringUpgradeId === h.id
+                              ? 'Blindando...'
+                              : isSpectator
+                                ? '👁 Solo ver'
+                                : sessionView.phase !== 'INVEST'
+                                  ? 'En INVEST'
+                                  : `🛡️ Recuperar (${formatMC(serverRecoveryCostCents, false)} MC)`}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {myShieldedServers.length > 0 && (
+                  <div
+                    data-testid="play-shielded-servers-list"
+                    className="space-y-1 border-t border-emerald-500/25 pt-1.5 text-[10px]"
+                  >
+                    <div className="font-extrabold uppercase text-emerald-300">
+                      🛡️ Servidores Recuperados y Blindados ({myShieldedServers.length})
+                    </div>
+                    {myShieldedServers.slice(0, 4).map((h) => (
+                      <div
+                        key={`shd_${h.id}`}
+                        className="flex items-center justify-between gap-2 rounded bg-emerald-950/60 border border-emerald-500/35 px-2 py-1 text-emerald-200"
+                      >
+                        <span className="truncate">
+                          🛡️ <strong className="font-mono-num">{h.codeUsed}</strong> en{' '}
+                          {sessionView.products[h.tileIndex]?.name ?? `#${h.tileIndex}`} — Inmune a robos
+                        </span>
+                        <span className="font-mono-num text-[9px] text-emerald-300 shrink-0">
+                          R{h.recoveredAtRound ?? h.roundId}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {myExecutedHacks.length > 0 && (
+                  <div className="space-y-1 border-t border-fuchsia-500/25 pt-1.5 text-[10px]">
+                    {myExecutedHacks.slice(0, 3).map((h) => (
+                      <div
+                        key={`atk_${h.id}`}
+                        className="flex items-center justify-between gap-2 rounded bg-slate-950/75 px-2 py-1 text-emerald-200"
+                      >
+                        <span className="truncate">
+                          ✓ Hackeaste <strong className="font-mono-num">{h.codeUsed}</strong> de{' '}
+                          {COMPANIES[h.companyId].shortName}
+                          {h.status === 'RECOVERED_SHIELDED'
+                            ? ' (Recuperado por víctima)'
+                            : h.hackedToTileIndex != null
+                              ? ` → ${sessionView.products[h.hackedToTileIndex]?.name ?? `#${h.hackedToTileIndex}`}`
+                              : ' (Sabotaje)'}
+                        </span>
+                        <span className="font-mono-num text-[9px] text-slate-400 shrink-0">
+                          R{h.hackedAtRound ?? h.roundId}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
 
             {rivalShareProducts.length > 0 && (
               <div className="pt-1 border-t border-slate-800">
@@ -2774,6 +3133,159 @@ export const PlayPage: React.FC = () => {
             </div>
           );
         })()
+      )}
+
+      {/* HACK RIVAL SERVER MODAL (4-CHAR ACTIVATED CODE FROM ANOTHER COMPANY) */}
+      {showHackModal && (
+        <div
+          data-testid="play-hack-server-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-3 backdrop-blur-md"
+        >
+          <form
+            onSubmit={handleSubmitServerHack}
+            className="glass-panel w-full max-w-md rounded-2xl border-2 border-fuchsia-400/65 p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-fuchsia-400/60 bg-fuchsia-500/20 text-lg">
+                  👾
+                </span>
+                <div className="min-w-0 leading-tight">
+                  <div className="font-display text-[11px] font-black uppercase text-fuchsia-300">
+                    Hackear Servidor Rival
+                  </div>
+                  <div className="text-xs font-extrabold text-white truncate">
+                    {hackTargetTile !== null
+                      ? 'Modo Robo • Transfiere el servidor a tu producto'
+                      : 'Modo Sabotaje • Desactiva el servidor rival'}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHackModal(false);
+                  setHackCodeInput('');
+                  setHackError(null);
+                }}
+                className="text-slate-400 hover:text-white text-sm font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 rounded-xl border border-fuchsia-500/30 bg-slate-900/90 p-2.5 text-center font-mono-num">
+              <div>
+                <div className="font-sans text-[9px] text-slate-400">Costo del Hackeo</div>
+                <div className="text-sm font-black text-emerald-300">0 MC</div>
+              </div>
+              <div>
+                <div className="font-sans text-[9px] text-slate-400">Efecto (R{sessionView.currentRoundId + 1})</div>
+                <div className="text-sm font-black text-fuchsia-300">
+                  {hackTargetTile !== null ? '+1 Srv Propio / −1 Rival' : '−1 Srv Rival'}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                1. Destino del Servidor Hackeado
+              </label>
+              <select
+                data-testid="play-hack-target-select"
+                value={hackTargetTile === null ? 'SABOTAGE' : String(hackTargetTile)}
+                onChange={(e) => {
+                  setHackTargetTile(
+                    e.target.value === 'SABOTAGE' ? null : Number(e.target.value)
+                  );
+                  setHackError(null);
+                }}
+                className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-white"
+              >
+                {ownProductsWithServerSpace.map((p) => {
+                  const totalSrv = p.servers + p.pendingServersNextRound;
+                  return (
+                    <option key={p.tileIndex} value={String(p.tileIndex)}>
+                      Robar → P{getCompanyProductNumber(myCompanyId, p.tileIndex, sessionView.tiles) ?? 1} #{p.tileIndex} {p.name} (🖥 {totalSrv}/{sessionView.rules.maxServersPerProduct})
+                    </option>
+                  );
+                })}
+                <option value="SABOTAGE">
+                  💥 Solo Sabotear (Desactivar servidor rival sin instalar)
+                </option>
+              </select>
+              {ownProductsWithServerSpace.length === 0 && (
+                <p className="mt-1 text-[10px] text-amber-300">
+                  No tienes productos propios activos con espacio libre (&lt;{sessionView.rules.maxServersPerProduct} srv): se ejecutará en modo Sabotaje.
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                2. Código de 4 Caracteres Activado por Otra Empresa
+              </label>
+              <input
+                data-testid="play-hack-code-input"
+                type="text"
+                inputMode="text"
+                autoCapitalize="characters"
+                autoComplete="off"
+                maxLength={4}
+                value={hackCodeInput}
+                onChange={(e) => {
+                  const next = e.target.value
+                    .toUpperCase()
+                    .replace(/[^A-Z0-9]/g, '')
+                    .slice(0, 4);
+                  setHackCodeInput(next);
+                  setHackError(null);
+                }}
+                placeholder="EJ. 5RG6"
+                className="mt-1.5 w-full rounded-xl border-2 border-fuchsia-500/60 bg-slate-950 px-3 py-3 text-center font-mono-num text-2xl font-black tracking-[0.45em] text-white uppercase placeholder:tracking-[0.2em] placeholder:text-slate-600 focus:border-fuchsia-300 focus:outline-none"
+                required
+              />
+              <p className="mt-1 text-center text-[10px] text-slate-400">
+                Solo funciona con códigos físicos que otra empresa ya haya activado en un servidor. Cada código puede hackearse 1 sola vez.
+              </p>
+            </div>
+
+            {hackError && (
+              <div
+                data-testid="play-hack-error"
+                className="rounded-lg border border-rose-500/60 bg-rose-950/60 px-3 py-2 text-[11px] font-bold text-rose-200"
+              >
+                ⚠ {hackError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHackModal(false);
+                  setHackCodeInput('');
+                  setHackError(null);
+                }}
+                className="btn-secondary py-2.5 text-xs font-bold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                data-testid="play-hack-submit"
+                disabled={hackSubmitting || !connected || hackCodeInput.trim().length !== 4}
+                className="rounded-xl bg-gradient-to-r from-fuchsia-600 to-purple-600 py-2.5 text-xs font-black text-white shadow-lg hover:from-fuchsia-500 hover:to-purple-500 disabled:opacity-45"
+              >
+                {hackSubmitting
+                  ? 'Hackeando...'
+                  : hackTargetTile !== null
+                    ? '👾 Robar Servidor'
+                    : '💥 Sabotear Servidor'}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* SERVER REASSIGNMENT MODAL (0 MC, FREELY ALLOCATE SERVERS ACROSS OWN ACTIVE PRODUCTS) */}

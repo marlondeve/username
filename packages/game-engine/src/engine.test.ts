@@ -24,12 +24,14 @@ import {
   createShareOffer,
   decideBankLoan,
   getTeamServerAllowanceStats,
+  hackRivalServer,
   joinTeamParticipant,
   kickParticipant,
   openInvestPhase,
   pauseSession,
   purchaseOwnProduct,
   reassignTeamServer,
+  recoverHackedServer,
   repayBankLoan,
   requestBankLoan,
   requestServerUpgrade,
@@ -2057,6 +2059,240 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
         { role: 'TEAM', actorId: 'NVIDIA', requestId: 'lim_r2_nvda_ln' }
       ).ok
     ).toBe(true);
+
+    verifySessionInvariants(session);
+  });
+
+  it('33. Server Hacking: steals or sabotages rival server using its activated 4-char code, blocks unactivated/own/re-hacked codes, preserves invariants & privacy', () => {
+    const session = createGameSession({
+      rules: { enableInnovationDeck: false, maxRounds: 5 },
+    });
+
+    // Round 1: AWS lands on #10 (EC2 Cloud), OPENAI lands on #2 (OpenAI API)
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'hk_r1' });
+    submitTeamRoll(session, 'AWS', {
+      role: 'TEAM',
+      actorId: 'AWS',
+      requestId: 'hk_roll_aws',
+      rng: () => [5, 5],
+    });
+    submitTeamRoll(session, 'OPENAI', {
+      role: 'TEAM',
+      actorId: 'OPENAI',
+      requestId: 'hk_roll_oai',
+      rng: () => [1, 1],
+    });
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'hk_settle_1',
+      rng: () => [1, 1],
+    });
+    openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'hk_inv_1' });
+
+    // Both activate their own products
+    expect(
+      purchaseOwnProduct(
+        session,
+        { companyId: 'AWS', tileIndex: 10 },
+        { role: 'TEAM', actorId: 'AWS', requestId: 'hk_buy_aws' }
+      ).ok
+    ).toBe(true);
+    expect(
+      purchaseOwnProduct(
+        session,
+        { companyId: 'OPENAI', tileIndex: 2 },
+        { role: 'TEAM', actorId: 'OPENAI', requestId: 'hk_buy_oai' }
+      ).ok
+    ).toBe(true);
+
+    const codeAws1 = SERVER_ACCESS_CODES_192[0];
+    const codeUnused = SERVER_ACCESS_CODES_192[1];
+    const codeAws2 = SERVER_ACCESS_CODES_192[2];
+    const codeOaiOwn = SERVER_ACCESS_CODES_192[3];
+
+    // AWS activates server #1 on tile #10 with codeAws1
+    const awsSrv1 = requestServerUpgrade(
+      session,
+      { companyId: 'AWS', tileIndex: 10, code: codeAws1 },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'hk_aws_srv1' }
+    );
+    expect(awsSrv1.ok).toBe(true);
+    expect(session.products[10].pendingServersNextRound).toBe(1);
+
+    // Privacy check: OPENAI's view must NOT leak AWS's active codeUsed!
+    const oaiViewBefore = buildRoleSessionView(session, { role: 'TEAM', companyId: 'OPENAI' });
+    expect(oaiViewBefore.teamServerUpgrades?.some((u) => u.codeUsed === codeAws1)).toBe(false);
+
+    // 1. Invalid bogus code is rejected
+    const badCode = hackRivalServer(
+      session,
+      { companyId: 'OPENAI', targetTileIndex: 2, code: 'ZZZZ' },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'hk_bad' }
+    );
+    expect(badCode.ok).toBe(false);
+    expect(badCode.code).toBe('INVALID_SERVER_CODE');
+
+    // 2. Valid but unactivated code is rejected
+    const unactivated = hackRivalServer(
+      session,
+      { companyId: 'OPENAI', targetTileIndex: 2, code: codeUnused },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'hk_unact' }
+    );
+    expect(unactivated.ok).toBe(false);
+    expect(unactivated.code).toBe('SERVER_CODE_NOT_ACTIVATED');
+
+    // 3. Cannot hack your own server
+    const ownHack = hackRivalServer(
+      session,
+      { companyId: 'AWS', targetTileIndex: 10, code: codeAws1 },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'hk_own' }
+    );
+    expect(ownHack.ok).toBe(false);
+    expect(ownHack.code).toBe('CANNOT_HACK_OWN_SERVER');
+
+    // 4. OPENAI successfully steals AWS's server using codeAws1 onto tile #2 at 0 MC!
+    const oaiCashBefore = session.teams.OPENAI.cashCents;
+    const stealAck = hackRivalServer(
+      session,
+      { companyId: 'OPENAI', targetTileIndex: 2, code: codeAws1 },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'hk_steal_1' }
+    );
+    expect(stealAck.ok).toBe(true);
+    expect(stealAck.data?.mode).toBe('STEAL');
+    expect(stealAck.data?.victimCompanyId).toBe('AWS');
+    expect(stealAck.data?.targetTileIndex).toBe(2);
+    expect(session.teams.OPENAI.cashCents).toBe(oaiCashBefore); // 0 MC cost
+    expect(session.products[10].servers + session.products[10].pendingServersNextRound).toBe(0);
+    expect(session.products[2].pendingServersNextRound).toBe(1);
+
+    // Stolen server is a bonus: OPENAI can STILL buy its own 1 normal server (now 2/4 on #2)!
+    expect(getTeamServerAllowanceStats(session, 'OPENAI').remainingPurchaseSlots).toBe(1);
+    const oaiBuyOwn = requestServerUpgrade(
+      session,
+      { companyId: 'OPENAI', tileIndex: 2, code: codeOaiOwn },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'hk_oai_own_buy' }
+    );
+    expect(oaiBuyOwn.ok).toBe(true);
+    expect(session.products[2].pendingServersNextRound).toBe(2);
+
+    // Victim (AWS) regained its freed purchase slot and can buy a replacement server with a fresh code
+    expect(getTeamServerAllowanceStats(session, 'AWS').remainingPurchaseSlots).toBe(1);
+
+    // 5. Re-hacking the same code (either by AWS or a 3rd company TESLA) is strictly blocked
+    const rehack = hackRivalServer(
+      session,
+      { companyId: 'TESLA', targetTileIndex: null, code: codeAws1 },
+      { role: 'TEAM', actorId: 'TESLA', requestId: 'hk_rehack' }
+    );
+    expect(rehack.ok).toBe(false);
+    expect(rehack.code).toBe('SERVER_CODE_ALREADY_HACKED');
+
+    // 6. AWS buys a replacement server with codeAws2 -> TESLA (with 0 active products) hacks it in SABOTAGE mode!
+    expect(
+      requestServerUpgrade(
+        session,
+        { companyId: 'AWS', tileIndex: 10, code: codeAws2 },
+        { role: 'TEAM', actorId: 'AWS', requestId: 'hk_aws_srv2' }
+      ).ok
+    ).toBe(true);
+    expect(session.products[10].pendingServersNextRound).toBe(1);
+
+    const sabotageAck = hackRivalServer(
+      session,
+      { companyId: 'TESLA', targetTileIndex: null, code: codeAws2 },
+      { role: 'TEAM', actorId: 'TESLA', requestId: 'hk_sabotage' }
+    );
+    expect(sabotageAck.ok).toBe(true);
+    expect(sabotageAck.data?.mode).toBe('SABOTAGE');
+    expect(session.products[10].servers + session.products[10].pendingServersNextRound).toBe(0);
+
+    // 7. Admin disabling allowServerHacking immediately blocks hacking
+    const disableAck = updateSessionRules(
+      session,
+      { allowServerHacking: false },
+      'Desactivar hackeo',
+      { role: 'ADMIN', actorId: 'ADMIN', requestId: 'hk_disable' }
+    );
+    expect(disableAck.ok).toBe(true);
+    const blockedWhenDisabled = hackRivalServer(
+      session,
+      { companyId: 'TESLA', targetTileIndex: null, code: codeOaiOwn },
+      { role: 'TEAM', actorId: 'TESLA', requestId: 'hk_blocked_off' }
+    );
+    expect(blockedWhenDisabled.ok).toBe(false);
+    expect(blockedWhenDisabled.code).toBe('SERVER_HACKING_DISABLED');
+
+    // Re-enable hacking to test Victim Recovery & Permanent Shielding!
+    updateSessionRules(
+      session,
+      { allowServerHacking: true },
+      'Re-habilitar hackeo',
+      { role: 'ADMIN', actorId: 'ADMIN', requestId: 'hk_reenable' }
+    );
+
+    // 8. Victim (AWS) pays balanced 75 MC recovery fee to recover stolen server (codeAws1) from OPENAI and permanently SHIELD it!
+    const awsCashBeforeRecover = session.teams.AWS.cashCents;
+    const bankCashBeforeRecover = session.bankCashCents;
+    const oaiServersBeforeRecover =
+      session.products[2].servers + session.products[2].pendingServersNextRound;
+    expect(oaiServersBeforeRecover).toBe(2); // 1 stolen + 1 own
+
+    const recoverStolenAck = recoverHackedServer(
+      session,
+      { companyId: 'AWS', upgradeId: awsSrv1.data!.upgrade.id },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'hk_recover_1' }
+    );
+    expect(recoverStolenAck.ok).toBe(true);
+    expect(recoverStolenAck.data?.costCents).toBe(toCents(75));
+    expect(recoverStolenAck.data?.attackerCompanyId).toBe('OPENAI');
+    expect(recoverStolenAck.data?.attackerLostServer).toBe(true);
+    expect(recoverStolenAck.data?.shielded).toBe(true);
+
+    // Accounting check: AWS -75 MC, Bank +75 MC
+    expect(session.teams.AWS.cashCents).toBe(awsCashBeforeRecover - toCents(75));
+    expect(session.bankCashCents).toBe(bankCashBeforeRecover + toCents(75));
+
+    // Server ownership check: OPENAI lost the stolen server (2 -> 1), AWS recovered it (0 -> 1)
+    expect(session.products[2].servers + session.products[2].pendingServersNextRound).toBe(1);
+    expect(session.products[10].servers + session.products[10].pendingServersNextRound).toBe(1);
+
+    // Permanent Shield check: Nobody can EVER hack/steal codeAws1 again!
+    const hackShieldedAttempt = hackRivalServer(
+      session,
+      { companyId: 'NVIDIA', targetTileIndex: null, code: codeAws1 },
+      { role: 'TEAM', actorId: 'NVIDIA', requestId: 'hk_try_shielded' }
+    );
+    expect(hackShieldedAttempt.ok).toBe(false);
+    expect(hackShieldedAttempt.code).toBe('SERVER_SHIELDED');
+
+    // Double recovery of same upgrade is strictly blocked
+    const doubleRecover = recoverHackedServer(
+      session,
+      { companyId: 'AWS', upgradeId: awsSrv1.data!.upgrade.id },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'hk_recover_dup' }
+    );
+    expect(doubleRecover.ok).toBe(false);
+    expect(doubleRecover.code).toBe('SERVER_ALREADY_RECOVERED');
+
+    // Victim can also recover a SABOTAGED server (codeAws2) by paying 75 MC -> now 2 servers on #10, both shielded!
+    const sabotagedUpgrade = session.serverUpgrades.find((u) => u.codeUsed === codeAws2)!;
+    const recoverSabotagedAck = recoverHackedServer(
+      session,
+      { companyId: 'AWS', upgradeId: sabotagedUpgrade.id },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'hk_recover_sab' }
+    );
+    expect(recoverSabotagedAck.ok).toBe(true);
+    expect(recoverSabotagedAck.data?.attackerLostServer).toBe(false);
+    expect(session.products[10].servers + session.products[10].pendingServersNextRound).toBe(2);
+
+    // Non-victim cannot recover AWS's upgrade
+    const wrongOwnerRecover = recoverHackedServer(
+      session,
+      { companyId: 'TESLA', upgradeId: awsSrv1.data!.upgrade.id },
+      { role: 'TEAM', actorId: 'TESLA', requestId: 'hk_recover_wrong' }
+    );
+    expect(wrongOwnerRecover.ok).toBe(false);
 
     verifySessionInvariants(session);
   });

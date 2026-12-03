@@ -1266,11 +1266,13 @@ export interface RuleConfig {
   lapBonusCents: number;
   fiscalAuditPenaltyCents: number;
   serverPriceCents: number;
+  serverRecoveryCostCents?: number;
   capitalMarketDiscountCents: number;
   serverRentMultiplierHalfSteps: number;
   maxServersPerProduct: number;
   blocksPerProduct: number;
   allowSecondaryResale: boolean;
+  allowServerHacking?: boolean;
   autoApproveServerPurchases: boolean;
   enableInnovationDeck: boolean;
   captainOnlyControls: boolean;
@@ -1296,11 +1298,13 @@ export const DEFAULT_RULE_CONFIG: RuleConfig = {
   lapBonusCents: toCents(200),
   fiscalAuditPenaltyCents: toCents(150),
   serverPriceCents: toCents(100),
+  serverRecoveryCostCents: toCents(75),
   capitalMarketDiscountCents: toCents(25),
   serverRentMultiplierHalfSteps: 1,
   maxServersPerProduct: 4,
   blocksPerProduct: 4,
   allowSecondaryResale: false,
+  allowServerHacking: true,
   autoApproveServerPurchases: true,
   enableInnovationDeck: true,
   captainOnlyControls: true,
@@ -1353,12 +1357,20 @@ export interface ServerUpgrade {
   companyId: CompanyId;
   costCents: number;
   discountAppliedCents: number;
-  status: 'PENDING_BANK' | 'APPROVED' | 'REJECTED';
+  status: 'PENDING_BANK' | 'APPROVED' | 'REJECTED' | 'HACKED' | 'RECOVERED_SHIELDED';
   effectiveFromRound: number;
   requestedAt: string;
   decidedAt: string | null;
   codeUsed?: string;
   reason?: string;
+  hackedByCompanyId?: CompanyId;
+  hackedToTileIndex?: number | null;
+  hackedAtRound?: number;
+  hackedAt?: string;
+  recoveredAtRound?: number;
+  recoveredAt?: string;
+  recoveryCostCents?: number;
+  shielded?: boolean;
 }
 
 export interface ServerQuizChallenge {
@@ -1530,6 +1542,7 @@ export interface JournalEntry {
     | 'INNOVATION_EVENT'
     | 'PRODUCT_PURCHASE'
     | 'SERVER_PURCHASE'
+    | 'SERVER_RECOVERY'
     | 'SHARE_SALE'
     | 'LOAN_DISBURSEMENT'
     | 'LOAN_REPAYMENT'
@@ -1913,6 +1926,18 @@ export const ServerReassignSchema = ActionEnvelopeSchema.extend({
   companyId: CompanyIdSchema,
   fromTileIndex: z.number().int().min(0).max(MAX_BOARD_TILES - 1),
   toTileIndex: z.number().int().min(0).max(MAX_BOARD_TILES - 1),
+});
+
+export const ServerHackSchema = ActionEnvelopeSchema.extend({
+  companyId: CompanyIdSchema,
+  targetTileIndex: z.number().int().min(0).max(MAX_BOARD_TILES - 1).nullable().optional(),
+  code: z.string().trim().min(4).max(8),
+});
+
+export const ServerRecoverSchema = ActionEnvelopeSchema.extend({
+  companyId: CompanyIdSchema,
+  upgradeId: z.string().min(1),
+  targetTileIndex: z.number().int().min(0).max(MAX_BOARD_TILES - 1).optional(),
 });
 
 export const ProductQuizStartSchema = ActionEnvelopeSchema.extend({

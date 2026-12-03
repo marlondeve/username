@@ -36,8 +36,10 @@ import {
   RoleType,
   RollRequestSchema,
   ServerDecideSchema,
+  ServerHackSchema,
   ServerPurchaseRequestSchema,
   ServerReassignSchema,
+  ServerRecoverSchema,
   formatMC,
   inferBoardVersion,
   normalizeQrConfig,
@@ -55,6 +57,7 @@ import {
   decideBankLoan,
   decideServerUpgrade,
   extendPhaseTimer,
+  hackRivalServer,
   joinTeamParticipant,
   kickParticipant,
   openInvestPhase,
@@ -62,6 +65,7 @@ import {
   postAdminBankInjection,
   postAdminCompensatingEntry,
   reassignTeamServer,
+  recoverHackedServer,
   repayBankLoan,
   requestBankLoan,
   requestServerUpgrade,
@@ -1032,6 +1036,96 @@ export async function createMeritumServer(options?: {
           name: 'ranking.updated',
           payload: { ranking: session.ranking },
         });
+      }
+      cb?.(ack);
+    });
+
+    socket.on('server.hack', async (raw: unknown, cb?: (ack: ActionAck) => void) => {
+      const parsed = ServerHackSchema.safeParse(raw);
+      if (!parsed.success) {
+        cb?.({
+          ok: false,
+          requestId: 'invalid',
+          code: 'VALIDATION_ERROR',
+          error: 'Ingresa un código físico de 4 caracteres válido para hackear un servidor.',
+        });
+        return;
+      }
+      const req = parsed.data;
+      const session = findSessionByIdOrCode(req.sessionId || meta.sessionId);
+      const ack = hackRivalServer(
+        session,
+        {
+          companyId: req.companyId,
+          targetTileIndex: req.targetTileIndex ?? null,
+          code: req.code,
+        },
+        {
+          role: meta.role,
+          actorId: meta.companyId ?? 'ADMIN',
+          participantId: meta.participantId,
+          requestId: req.requestId,
+        }
+      );
+      if (ack.ok) {
+        await db.saveSession(session);
+        broadcastSessionSync(session, [
+          {
+            name: 'server.hacked',
+            payload: ack.data,
+          },
+          {
+            name: 'ranking.updated',
+            payload: { ranking: session.ranking },
+          },
+        ]);
+      }
+      cb?.(ack);
+    });
+
+    socket.on('server.recover', async (raw: unknown, cb?: (ack: ActionAck) => void) => {
+      const parsed = ServerRecoverSchema.safeParse(raw);
+      if (!parsed.success) {
+        cb?.({
+          ok: false,
+          requestId: 'invalid',
+          code: 'VALIDATION_ERROR',
+          error: 'Datos inválidos para recuperar el servidor hackeado.',
+        });
+        return;
+      }
+      const req = parsed.data;
+      const session = findSessionByIdOrCode(req.sessionId || meta.sessionId);
+      const ack = recoverHackedServer(
+        session,
+        {
+          companyId: req.companyId,
+          upgradeId: req.upgradeId,
+          targetTileIndex: req.targetTileIndex,
+        },
+        {
+          role: meta.role,
+          actorId: meta.companyId ?? 'ADMIN',
+          participantId: meta.participantId,
+          requestId: req.requestId,
+        }
+      );
+      if (ack.ok) {
+        await db.saveSession(session);
+        broadcastSessionSync(session, [
+          {
+            name: 'server.recovered',
+            payload: ack.data,
+          },
+          {
+            name: 'ledger.posted',
+            payload: { roundId: session.currentRoundId, kind: 'SERVER_RECOVERY' },
+          },
+          {
+            name: 'ranking.updated',
+            payload: { ranking: session.ranking },
+          },
+        ]);
       }
       cb?.(ack);
     });

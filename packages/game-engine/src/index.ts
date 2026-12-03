@@ -2484,7 +2484,16 @@ export function getTeamServerAllowanceStats(
   const pendingBankForTeam = session.serverUpgrades.filter(
     (u) => u.companyId === companyId && u.status === 'PENDING_BANK'
   ).length;
-  const teamCommittedServers = installedAndPendingServers + pendingBankForTeam;
+  // Servers stolen via hacking are a bonus and do not consume the company's 1-per-product purchase allowance
+  const hackedBonusServers = session.serverUpgrades.filter(
+    (u) =>
+      u.status === 'HACKED' &&
+      u.hackedByCompanyId === companyId &&
+      u.hackedToTileIndex !== undefined &&
+      u.hackedToTileIndex !== null
+  ).length;
+  const teamCommittedServers =
+    Math.max(0, installedAndPendingServers - hackedBonusServers) + pendingBankForTeam;
   return {
     ownActiveProductsCount,
     teamCommittedServers,
@@ -2821,6 +2830,17 @@ export function reassignTeamServer(
     toProd.pendingServersNextRound += 1;
   }
 
+  // Keep the activated ServerUpgrade tile reference aligned so physical codes track relocated servers
+  const trackedUpgrade = session.serverUpgrades.find(
+    (u) =>
+      u.companyId === params.companyId &&
+      u.tileIndex === params.fromTileIndex &&
+      u.status === 'APPROVED'
+  );
+  if (trackedUpgrade) {
+    trackedUpgrade.tileIndex = params.toTileIndex;
+  }
+
   const createdAt = nowIso(ctx);
   const nextRound = session.currentRoundId + 1;
   session.version += 1;
@@ -2848,6 +2868,543 @@ export function reassignTeamServer(
       toTileIndex: params.toTileIndex,
       fromTotalServers: fromProd.servers + fromProd.pendingServersNextRound,
       toTotalServers: toProd.servers + toProd.pendingServersNextRound,
+    },
+    sessionVersion: session.version,
+  };
+}
+
+export interface ServerHackResult {
+  mode: 'STEAL' | 'SABOTAGE';
+  codeUsed: string;
+  victimCompanyId: CompanyId;
+  victimTileIndex: number;
+  victimProductName: string;
+  targetTileIndex: number | null;
+  targetProductName: string | null;
+  effectiveFromRound: number;
+}
+
+/**
+ * Hacks a rival company's already-activated server by entering its 4-character physical code.
+ * - STEAL mode (when targetTileIndex points to an attacker's own active product with space < maxServersPerProduct):
+ *   transfers 1 server from the victim's product to the attacker's chosen active product at 0 MC (effective R+1).
+ * - SABOTAGE mode (when targetTileIndex is null/omitted):
+ *   disables/removes 1 server from the victim's product at 0 MC (effective R+1).
+ * Each activated code can be hacked at most once to prevent infinite ping-pong loops.
+ */
+export function hackRivalServer(
+  session: GameSession,
+  params: {
+    companyId: CompanyId;
+    targetTileIndex?: number | null;
+    code: string;
+  },
+  ctx: EngineActionContext
+): ActionAck<ServerHackResult> {
+  const authErr = verifyTeamOperator(session, ctx, params.companyId);
+  if (authErr) return authErr as ActionAck<ServerHackResult>;
+
+  const phaseErr = checkPausedOrWrongPhase(session, ctx, 'INVEST');
+  if (phaseErr) return phaseErr as ActionAck<ServerHackResult>;
+
+  if (session.rules.allowServerHacking === false) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'SERVER_HACKING_DISABLED',
+      error: 'El hackeo de servidores está desactivado en las reglas de esta sesión.',
+    };
+  }
+
+  const attacker = session.teams[params.companyId];
+  if (attacker.inDefault) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'TEAM_IN_DEFAULT',
+      error: 'Tu empresa está en mora. Liquida tus obligaciones pendientes antes de ejecutar hackeos de servidores.',
+    };
+  }
+
+  const normalizedCode = normalizeServerAccessCode(params.code ?? '');
+  if (normalizedCode.length !== 4 || !SERVER_ACCESS_CODE_SET.has(normalizedCode)) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'INVALID_SERVER_CODE',
+      error:
+        'Código inválido. Ingresa un código físico oficial de 4 caracteres (letras mayúsculas y números).',
+    };
+  }
+
+  const matchingUpgrades = session.serverUpgrades.filter(
+    (u) => u.codeUsed && normalizeServerAccessCode(u.codeUsed) === normalizedCode
+  );
+  if (matchingUpgrades.length === 0) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'SERVER_CODE_NOT_ACTIVATED',
+      error: `El código ${normalizedCode} aún no ha sido activado por ninguna empresa. Solo puedes hackear servidores ya activados por un rival.`,
+    };
+  }
+
+  const shieldedUpgrade = matchingUpgrades.find(
+    (u) => u.status === 'RECOVERED_SHIELDED' || u.shielded
+  );
+  if (shieldedUpgrade) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'SERVER_SHIELDED',
+      error: `El código ${normalizedCode} corresponde a un servidor ya recuperado y blindado (🛡️). No puede volver a ser hackeado ni robado.`,
+    };
+  }
+
+  const alreadyHacked = matchingUpgrades.find((u) => u.status === 'HACKED');
+  if (alreadyHacked) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'SERVER_CODE_ALREADY_HACKED',
+      error: `El código ${normalizedCode} ya fue hackeado anteriormente y no puede reutilizarse.`,
+    };
+  }
+
+  const activeUpgrade = matchingUpgrades.find((u) => u.status === 'APPROVED');
+  if (!activeUpgrade) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'SERVER_CODE_NOT_ACTIVATED',
+      error: `El código ${normalizedCode} no corresponde a un servidor actualmente activo.`,
+    };
+  }
+
+  if (activeUpgrade.companyId === params.companyId) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'CANNOT_HACK_OWN_SERVER',
+      error: 'No puedes hackear un servidor que pertenece a tu propia empresa.',
+    };
+  }
+
+  const victimCompanyId = activeUpgrade.companyId;
+  let victimProduct = session.products[activeUpgrade.tileIndex];
+  if (
+    !victimProduct ||
+    !victimProduct.active ||
+    victimProduct.servers + victimProduct.pendingServersNextRound <= 0
+  ) {
+    // Fallback if victim moved servers across own active products
+    victimProduct = Object.values(session.products).find(
+      (p) =>
+        p.founderCompanyId === victimCompanyId &&
+        p.active &&
+        p.servers + p.pendingServersNextRound > 0
+    )!;
+  }
+  if (!victimProduct || victimProduct.servers + victimProduct.pendingServersNextRound <= 0) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'VICTIM_HAS_NO_SERVERS',
+      error: `${COMPANIES[victimCompanyId].name} ya no tiene servidores activos disponibles en esa infraestructura.`,
+    };
+  }
+
+  let targetProduct: Product | null = null;
+  if (params.targetTileIndex !== undefined && params.targetTileIndex !== null) {
+    const candidate = session.products[params.targetTileIndex];
+    if (!candidate || candidate.founderCompanyId !== params.companyId || !candidate.active) {
+      return {
+        ok: false,
+        requestId: ctx.requestId,
+        code: 'INVALID_TARGET_PRODUCT',
+        error: 'Debes seleccionar uno de tus productos propios activos para instalar el servidor hackeado.',
+      };
+    }
+    const targetPendingBank = session.serverUpgrades.filter(
+      (u) => u.tileIndex === candidate.tileIndex && u.status === 'PENDING_BANK'
+    ).length;
+    const targetTotal =
+      candidate.servers + candidate.pendingServersNextRound + targetPendingBank;
+    if (targetTotal >= session.rules.maxServersPerProduct) {
+      return {
+        ok: false,
+        requestId: ctx.requestId,
+        code: 'MAX_SERVERS_REACHED',
+        error: `${candidate.name} ya alcanzó el máximo de ${session.rules.maxServersPerProduct} servidores. Elige otro producto o usa modo Sabotaje.`,
+      };
+    }
+    targetProduct = candidate;
+  }
+
+  // Remove 1 server from victim (preserving current-round snapshot immutability)
+  if (victimProduct.pendingServersNextRound > 0) {
+    victimProduct.pendingServersNextRound -= 1;
+  } else {
+    victimProduct.servers -= 1;
+  }
+
+  // Install stolen server on attacker's chosen product if STEAL mode
+  const mode: 'STEAL' | 'SABOTAGE' = targetProduct ? 'STEAL' : 'SABOTAGE';
+  if (targetProduct) {
+    targetProduct.pendingServersNextRound += 1;
+  }
+
+  const createdAt = nowIso(ctx);
+  const nextRound = session.currentRoundId + 1;
+
+  activeUpgrade.status = 'HACKED';
+  activeUpgrade.hackedByCompanyId = params.companyId;
+  activeUpgrade.hackedToTileIndex = targetProduct ? targetProduct.tileIndex : null;
+  activeUpgrade.hackedAtRound = session.currentRoundId;
+  activeUpgrade.hackedAt = createdAt;
+  activeUpgrade.reason = targetProduct
+    ? `Hackeado por ${COMPANIES[params.companyId].name} y transferido a ${targetProduct.name}`
+    : `Saboteado/desactivado por ${COMPANIES[params.companyId].name}`;
+
+  session.version += 1;
+  session.updatedAt = createdAt;
+  calculateRanking(session);
+
+  appendEvent(session, {
+    type: 'server.hacked',
+    title:
+      mode === 'STEAL'
+        ? `👾 ¡Servidor Hackeado! ${COMPANIES[params.companyId].shortName} → ${COMPANIES[victimCompanyId].shortName}`
+        : `👾 ¡Servidor Saboteado! ${COMPANIES[params.companyId].shortName} → ${COMPANIES[victimCompanyId].shortName}`,
+    detail:
+      mode === 'STEAL' && targetProduct
+        ? `${COMPANIES[params.companyId].name} hackeó el código ${normalizedCode} de ${COMPANIES[victimCompanyId].name} (${victimProduct.name}) y transfirió el servidor hacia ${targetProduct.name} (efectivo Ronda ${nextRound}).`
+        : `${COMPANIES[params.companyId].name} hackeó el código ${normalizedCode} y desactivó 1 servidor de ${COMPANIES[victimCompanyId].name} en ${victimProduct.name} (efectivo Ronda ${nextRound}).`,
+    actorId: params.companyId,
+    public: true,
+    payload: {
+      mode,
+      codeUsed: normalizedCode,
+      attackerCompanyId: params.companyId,
+      victimCompanyId,
+      victimTileIndex: victimProduct.tileIndex,
+      targetTileIndex: targetProduct ? targetProduct.tileIndex : null,
+      effectiveFromRound: nextRound,
+    },
+    createdAt,
+  });
+
+  appendAuditLog(session, {
+    actorId: params.companyId,
+    role: ctx.role,
+    action: 'SERVER_HACKED',
+    reason: activeUpgrade.reason,
+    metadata: {
+      mode,
+      codeUsed: normalizedCode,
+      victimCompanyId,
+      victimTileIndex: victimProduct.tileIndex,
+      targetTileIndex: targetProduct ? targetProduct.tileIndex : null,
+      effectiveFromRound: nextRound,
+    },
+    createdAt,
+  });
+
+  return {
+    ok: true,
+    requestId: ctx.requestId,
+    data: {
+      mode,
+      codeUsed: normalizedCode,
+      victimCompanyId,
+      victimTileIndex: victimProduct.tileIndex,
+      victimProductName: victimProduct.name,
+      targetTileIndex: targetProduct ? targetProduct.tileIndex : null,
+      targetProductName: targetProduct ? targetProduct.name : null,
+      effectiveFromRound: nextRound,
+    },
+    sessionVersion: session.version,
+  };
+}
+
+export interface ServerRecoverResult {
+  upgradeId: string;
+  codeUsed: string;
+  companyId: CompanyId;
+  attackerCompanyId: CompanyId | null;
+  attackerLostServer: boolean;
+  targetTileIndex: number;
+  targetProductName: string;
+  costCents: number;
+  effectiveFromRound: number;
+  shielded: true;
+}
+
+/**
+ * Allows the victim of a hacked server to pay a balanced cybersecurity remediation fee
+ * (default 75 MC to the Bank) during INVEST to recover 1 server back onto their own active
+ * product, revoke it from the attacker if it was stolen, and permanently shield it
+ * (status: RECOVERED_SHIELDED) so it can NEVER be hacked or stolen again.
+ */
+export function recoverHackedServer(
+  session: GameSession,
+  params: {
+    companyId: CompanyId;
+    upgradeId: string;
+    targetTileIndex?: number;
+  },
+  ctx: EngineActionContext
+): ActionAck<ServerRecoverResult> {
+  const authErr = verifyTeamOperator(session, ctx, params.companyId);
+  if (authErr) return authErr as ActionAck<ServerRecoverResult>;
+
+  const phaseErr = checkPausedOrWrongPhase(session, ctx, 'INVEST');
+  if (phaseErr) return phaseErr as ActionAck<ServerRecoverResult>;
+
+  const team = session.teams[params.companyId];
+  if (team.inDefault) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'TEAM_IN_DEFAULT',
+      error: 'Tu empresa está en mora. Liquida tus obligaciones pendientes antes de recuperar servidores.',
+    };
+  }
+
+  const upgrade = session.serverUpgrades.find(
+    (u) => u.id === params.upgradeId && u.companyId === params.companyId
+  );
+  if (!upgrade) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'SERVER_UPGRADE_NOT_FOUND',
+      error: 'No se encontró ese servidor en el historial de tu empresa.',
+    };
+  }
+  if (upgrade.status === 'RECOVERED_SHIELDED' || upgrade.shielded) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'SERVER_ALREADY_RECOVERED',
+      error: 'Este servidor ya fue recuperado y blindado anteriormente.',
+    };
+  }
+  if (upgrade.status !== 'HACKED') {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'SERVER_NOT_HACKED',
+      error: 'Solo puedes recuperar servidores que hayan sido hackeados.',
+    };
+  }
+
+  const recoveryCostCents = Math.max(
+    0,
+    session.rules.serverRecoveryCostCents ??
+      DEFAULT_RULE_CONFIG.serverRecoveryCostCents ??
+      7500
+  );
+  const availableCash = team.cashCents - team.reservedCashCents;
+  if (availableCash < recoveryCostCents) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'INSUFFICIENT_FUNDS',
+      error: `Fondos disponibles insuficientes para recuperar y blindar (${formatMC(availableCash)} < ${formatMC(recoveryCostCents)}).`,
+    };
+  }
+
+  const hasSpaceOnTile = (tileIdx: number): Product | null => {
+    const p = session.products[tileIdx];
+    if (!p || p.founderCompanyId !== params.companyId || !p.active) return null;
+    const pendingBank = session.serverUpgrades.filter(
+      (u) => u.tileIndex === tileIdx && u.status === 'PENDING_BANK'
+    ).length;
+    if (p.servers + p.pendingServersNextRound + pendingBank >= session.rules.maxServersPerProduct) {
+      return null;
+    }
+    return p;
+  };
+
+  let targetProduct: Product | null = null;
+  if (params.targetTileIndex !== undefined) {
+    targetProduct = hasSpaceOnTile(params.targetTileIndex);
+    if (!targetProduct) {
+      return {
+        ok: false,
+        requestId: ctx.requestId,
+        code: 'MAX_SERVERS_REACHED',
+        error: `El producto seleccionado no está activo o ya alcanzó el máximo de ${session.rules.maxServersPerProduct} servidores.`,
+      };
+    }
+  } else {
+    targetProduct =
+      hasSpaceOnTile(upgrade.tileIndex) ??
+      Object.values(session.products).find(
+        (p) => p.founderCompanyId === params.companyId && hasSpaceOnTile(p.tileIndex) !== null
+      ) ??
+      null;
+    if (!targetProduct) {
+      return {
+        ok: false,
+        requestId: ctx.requestId,
+        code: 'MAX_SERVERS_REACHED',
+        error: `Todos tus productos activos ya están al máximo de ${session.rules.maxServersPerProduct} servidores.`,
+      };
+    }
+  }
+
+  const createdAt = nowIso(ctx);
+  const nextRound = session.currentRoundId + 1;
+  const attackerCompanyId = upgrade.hackedByCompanyId ?? null;
+  let attackerLostServer = false;
+
+  // If the attacker had stolen & installed the server, revoke 1 server from the attacker
+  if (
+    attackerCompanyId &&
+    upgrade.hackedToTileIndex !== undefined &&
+    upgrade.hackedToTileIndex !== null
+  ) {
+    let attackerProduct = session.products[upgrade.hackedToTileIndex];
+    if (
+      !attackerProduct ||
+      attackerProduct.founderCompanyId !== attackerCompanyId ||
+      attackerProduct.servers + attackerProduct.pendingServersNextRound <= 0
+    ) {
+      attackerProduct = Object.values(session.products).find(
+        (p) =>
+          p.founderCompanyId === attackerCompanyId &&
+          p.active &&
+          p.servers + p.pendingServersNextRound > 0
+      )!;
+    }
+    if (
+      attackerProduct &&
+      attackerProduct.servers + attackerProduct.pendingServersNextRound > 0
+    ) {
+      if (attackerProduct.pendingServersNextRound > 0) {
+        attackerProduct.pendingServersNextRound -= 1;
+      } else {
+        attackerProduct.servers -= 1;
+      }
+      attackerLostServer = true;
+    }
+  }
+
+  // Charge balanced recovery & hardening fee (default 75 MC) to Bank (balanced double-entry)
+  if (recoveryCostCents > 0) {
+    postJournalEntry(session, {
+      roundId: session.currentRoundId,
+      phase: 'INVEST',
+      idempotencyKey: `srv_recover_${upgrade.id}`,
+      actorId: params.companyId,
+      kind: 'SERVER_RECOVERY',
+      description: `${COMPANIES[params.companyId].name} pagó ${formatMC(recoveryCostCents)} para recuperar y blindar el servidor (${upgrade.codeUsed ?? upgrade.id}) en ${targetProduct.name} (efectivo Ronda ${nextRound})`,
+      createdAt,
+      lines: [
+        {
+          ownerId: params.companyId,
+          accountType: 'CASH',
+          debitCents: 0,
+          creditCents: recoveryCostCents,
+          memo: `Recuperación y blindaje de servidor ${targetProduct.name}`,
+        },
+        {
+          ownerId: params.companyId,
+          accountType: 'EXPENSE',
+          debitCents: recoveryCostCents,
+          creditCents: 0,
+          memo: `Ciberseguridad y blindaje ${targetProduct.name}`,
+        },
+        {
+          ownerId: 'BANK',
+          accountType: 'CASH',
+          debitCents: recoveryCostCents,
+          creditCents: 0,
+          memo: `Cobro recuperación y blindaje de servidor (${COMPANIES[params.companyId].shortName})`,
+        },
+        {
+          ownerId: 'BANK',
+          accountType: 'REVENUE',
+          debitCents: 0,
+          creditCents: recoveryCostCents,
+          memo: `Ingreso ciberseguridad servidor ${targetProduct.name}`,
+        },
+      ],
+    });
+  }
+
+  // Restore server to victim's product (effective R+1) and permanently shield it
+  targetProduct.pendingServersNextRound += 1;
+
+  upgrade.status = 'RECOVERED_SHIELDED';
+  upgrade.shielded = true;
+  upgrade.tileIndex = targetProduct.tileIndex;
+  upgrade.recoveredAtRound = session.currentRoundId;
+  upgrade.recoveredAt = createdAt;
+  upgrade.recoveryCostCents = recoveryCostCents;
+  upgrade.reason = 'Servidor recuperado y blindado permanentemente (inmune a robos).';
+
+  session.version += 1;
+  session.updatedAt = createdAt;
+  calculateRanking(session);
+
+  appendEvent(session, {
+    type: 'server.recovered',
+    title: `🛡️ Servidor Recuperado y Blindado — ${COMPANIES[params.companyId].shortName}`,
+    detail: `${COMPANIES[params.companyId].name} pagó ${formatMC(recoveryCostCents)} para recuperar y blindar su servidor (${upgrade.codeUsed ?? 'SRV'}) en ${targetProduct.name}${
+      attackerLostServer && attackerCompanyId
+        ? ` (retirado de ${COMPANIES[attackerCompanyId].name})`
+        : ''
+    }. Ya no podrá volver a ser robado (efectivo Ronda ${nextRound}).`,
+    actorId: params.companyId,
+    public: true,
+    payload: {
+      upgradeId: upgrade.id,
+      codeUsed: upgrade.codeUsed,
+      companyId: params.companyId,
+      attackerCompanyId,
+      attackerLostServer,
+      targetTileIndex: targetProduct.tileIndex,
+      costCents: recoveryCostCents,
+      effectiveFromRound: nextRound,
+      shielded: true,
+    },
+    createdAt,
+  });
+
+  appendAuditLog(session, {
+    actorId: params.companyId,
+    role: ctx.role,
+    action: 'SERVER_RECOVERED_SHIELDED',
+    reason: upgrade.reason,
+    metadata: {
+      upgradeId: upgrade.id,
+      codeUsed: upgrade.codeUsed,
+      attackerCompanyId,
+      attackerLostServer,
+      targetTileIndex: targetProduct.tileIndex,
+      costCents: recoveryCostCents,
+      effectiveFromRound: nextRound,
+    },
+    createdAt,
+  });
+
+  return {
+    ok: true,
+    requestId: ctx.requestId,
+    data: {
+      upgradeId: upgrade.id,
+      codeUsed: upgrade.codeUsed ?? '',
+      companyId: params.companyId,
+      attackerCompanyId,
+      attackerLostServer,
+      targetTileIndex: targetProduct.tileIndex,
+      targetProductName: targetProduct.name,
+      costCents: recoveryCostCents,
+      effectiveFromRound: nextRound,
+      shielded: true,
     },
     sessionVersion: session.version,
   };
@@ -4995,6 +5552,7 @@ export function updateSessionRules(
       'roundClosePhaseSeconds',
       'maxServersPerProduct',
       'allowSecondaryResale',
+      'allowServerHacking',
       'language',
     ];
     const immediatePatch: Partial<RuleConfig> = {};
@@ -5137,7 +5695,9 @@ export function buildRoleSessionView(
     view.teamReceivables = session.receivables.filter(
       (r) => r.debtorCompanyId === cid || r.beneficiaryId === cid
     );
-    view.teamServerUpgrades = session.serverUpgrades.filter((u) => u.companyId === cid);
+    view.teamServerUpgrades = session.serverUpgrades.filter(
+      (u) => u.companyId === cid || u.hackedByCompanyId === cid
+    );
     view.teamServerQuizzes = (session.serverQuizChallenges ?? [])
       .filter(
         (q) =>

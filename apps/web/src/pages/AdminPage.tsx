@@ -97,6 +97,7 @@ export const AdminPage: React.FC = () => {
   const [roundCloseSecInput, setRoundCloseSecInput] = useState('120');
   const [maxServersInput, setMaxServersInput] = useState('4');
   const [allowResaleInput, setAllowResaleInput] = useState(false);
+  const [allowServerHackingInput, setAllowServerHackingInput] = useState(true);
   const [languageInput, setLanguageInput] = useState<'es' | 'en'>('es');
   const [rulesSaving, setRulesSaving] = useState(false);
   const [rulesFeedback, setRulesFeedback] = useState<{
@@ -117,6 +118,7 @@ export const AdminPage: React.FC = () => {
       setRoundCloseSecInput(String(sessionView.rules.roundClosePhaseSeconds));
       setMaxServersInput(String(sessionView.rules.maxServersPerProduct));
       setAllowResaleInput(sessionView.rules.allowSecondaryResale);
+      setAllowServerHackingInput(sessionView.rules.allowServerHacking !== false);
       setLanguageInput(sessionView.rules.language);
     }
   }, [sessionView?.id, sessionView?.rules.version, sessionView?.rules.maxRounds]);
@@ -338,6 +340,7 @@ export const AdminPage: React.FC = () => {
           roundClosePhaseSeconds: Math.round(Number(roundCloseSecInput)),
           maxServersPerProduct: Math.round(Number(maxServersInput)),
           allowSecondaryResale: allowResaleInput,
+          allowServerHacking: allowServerHackingInput,
           language: languageInput,
         },
         reason: 'Configuración de reglas por organizador en /admin',
@@ -1599,6 +1602,19 @@ export const AdminPage: React.FC = () => {
                   }}
                 />
                 Habilitar reventa secundaria de bloques del 25% entre inversores
+              </label>
+
+              <label className="mt-2 flex items-center gap-2 text-xs text-fuchsia-200">
+                <input
+                  data-testid="admin-allow-hack-checkbox"
+                  type="checkbox"
+                  checked={allowServerHackingInput}
+                  onChange={(e) => {
+                    setAllowServerHackingInput(e.target.checked);
+                    setRulesFeedback(null);
+                  }}
+                />
+                👾 Habilitar hackeo de servidores rivales con código de 4 caracteres
               </label>
 
               <div className="mt-2 flex items-center justify-between text-xs text-slate-300">
