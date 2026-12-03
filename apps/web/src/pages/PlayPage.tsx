@@ -931,13 +931,9 @@ export const PlayPage: React.FC = () => {
         upgradeId,
       });
       if (ack.ok && ack.data) {
-        const fromAttacker =
-          ack.data.attackerLostServer && ack.data.attackerCompanyId
-            ? tr(
-                ` (retirado de ${COMPANIES[ack.data.attackerCompanyId].shortName})`,
-                ` (removed from ${COMPANIES[ack.data.attackerCompanyId].shortName})`
-              )
-            : '';
+        const fromAttacker = ack.data.attackerLostServer
+          ? tr(' (retirado al atacante)', ' (revoked from attacker)')
+          : '';
         setFeedbackMsg(
           tr(
             `🛡️ ¡Servidor recuperado y blindado por ${tMc(ack.data.costCents)} en ${ack.data.targetProductName}${fromAttacker}! Nunca más podrá ser robado (efectivo R${ack.data.effectiveFromRound}).`,
@@ -1342,9 +1338,7 @@ export const PlayPage: React.FC = () => {
               <span className="truncate">
                 {tr('👾 ¡ALERTA!', '👾 ALERT!')}{' '}
                 <strong className="text-fuchsia-300">
-                  {unseenHackedVictim.hackedByCompanyId
-                    ? COMPANIES[unseenHackedVictim.hackedByCompanyId].shortName
-                    : tr('Un rival', 'A rival')}
+                  {tr('Un atacante anónimo', 'An anonymous attacker')}
                 </strong>{' '}
                 {tr('hackeó tu servidor', 'hacked your server')} ({unseenHackedVictim.codeUsed}){' '}
                 {tr('en', 'on')}{' '}
@@ -2319,10 +2313,7 @@ export const PlayPage: React.FC = () => {
                         >
                           <div className="min-w-0 flex-1 text-rose-100">
                             <div className="font-bold truncate">
-                              👾{' '}
-                              {h.hackedByCompanyId
-                                ? COMPANIES[h.hackedByCompanyId].shortName
-                                : tr('Rival', 'Rival')}{' '}
+                              👾 {tr('Atacante anónimo', 'Anonymous attacker')}{' '}
                               {tr('hackeó', 'hacked')}{' '}
                               <strong className="font-mono-num">{h.codeUsed}</strong>{' '}
                               {tr('en', 'on')}{' '}

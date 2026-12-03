@@ -2260,7 +2260,31 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
       { role: 'ADMIN', actorId: 'ADMIN', requestId: 'hk_reenable' }
     );
 
-    // 8. Victim (AWS) pays balanced 75 MC recovery fee to recover stolen server (codeAws1) from OPENAI and permanently SHIELD it!
+    // 8. Anonymous hacking privacy checks BEFORE and DURING recovery:
+    // Victim (AWS) must NEVER know who hacked them (not in teamServerUpgrades, not in public events, not in recovery ack!)
+    const awsVictimView = buildRoleSessionView(session, { role: 'TEAM', companyId: 'AWS' });
+    const awsHackedRec = awsVictimView.teamServerUpgrades?.find((u) => u.codeUsed === codeAws1);
+    expect(awsHackedRec).toBeDefined();
+    expect(awsHackedRec?.hackedByCompanyId).toBeUndefined();
+    expect(awsHackedRec?.hackedToTileIndex).toBeUndefined();
+    expect(awsHackedRec?.reason ?? '').not.toContain('OpenAI');
+    const publicHackEvents = awsVictimView.recentEvents.filter((e) => e.type === 'server.hacked');
+    expect(publicHackEvents.length).toBeGreaterThanOrEqual(2);
+    for (const ev of publicHackEvents) {
+      expect(ev.title).not.toContain('OpenAI');
+      expect(ev.detail).not.toContain('OpenAI');
+      expect(ev.title).not.toContain('Tesla');
+      expect(ev.detail).not.toContain('Tesla');
+      expect(ev.actorId).toBe('SYSTEM');
+      expect((ev.payload as Record<string, unknown> | undefined)?.attackerCompanyId).toBeUndefined();
+    }
+    // Admin & Attacker still see the attacker record internally
+    const adminHackView = buildRoleSessionView(session, { role: 'ADMIN' });
+    expect(
+      adminHackView.bankServerUpgrades?.find((u) => u.codeUsed === codeAws1)?.hackedByCompanyId
+    ).toBe('OPENAI');
+
+    // Victim (AWS) pays balanced 75 MC recovery fee to recover stolen server (codeAws1) and permanently SHIELD it!
     const awsCashBeforeRecover = session.teams.AWS.cashCents;
     const bankCashBeforeRecover = session.bankCashCents;
     const oaiServersBeforeRecover =
@@ -2274,9 +2298,12 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
     );
     expect(recoverStolenAck.ok).toBe(true);
     expect(recoverStolenAck.data?.costCents).toBe(toCents(75));
-    expect(recoverStolenAck.data?.attackerCompanyId).toBe('OPENAI');
+    expect(recoverStolenAck.data?.attackerCompanyId).toBeNull();
     expect(recoverStolenAck.data?.attackerLostServer).toBe(true);
     expect(recoverStolenAck.data?.shielded).toBe(true);
+    const publicRecEvt = session.events.find((e) => e.type === 'server.recovered');
+    expect(publicRecEvt?.detail).not.toContain('OpenAI');
+    expect(publicRecEvt?.detailEn ?? '').not.toContain('OpenAI');
 
     // Accounting check: AWS -75 MC, Bank +75 MC
     expect(session.teams.AWS.cashCents).toBe(awsCashBeforeRecover - toCents(75));

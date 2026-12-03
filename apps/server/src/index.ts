@@ -766,9 +766,13 @@ export async function createMeritumServer(options?: {
               participantId: rs.participantId,
             };
             socketMetaMap.set(socket.id, meta);
+            let participantStatusChanged = false;
             if (rs.participantId) {
               const part = target.participants.find((p) => p.id === rs.participantId);
               if (part) {
+                if (!part.connected) {
+                  participantStatusChanged = true;
+                }
                 part.connected = true;
                 part.lastSeenAt = new Date().toISOString();
                 await db.saveSession(target);
@@ -776,7 +780,9 @@ export async function createMeritumServer(options?: {
             }
             const view = buildRoleSessionView(target, meta);
             socket.emit('state.sync', view);
-            broadcastSessionSync(target);
+            if (participantStatusChanged) {
+              broadcastSessionSync(target);
+            }
             cb?.({ ok: true, requestId, data: view, sessionVersion: target.version });
             return;
           }
@@ -1116,12 +1122,18 @@ export async function createMeritumServer(options?: {
           requestId: req.requestId,
         }
       );
-      if (ack.ok) {
+      if (ack.ok && ack.data) {
         await db.saveSession(session);
         broadcastSessionSync(session, [
           {
             name: 'server.hacked',
-            payload: ack.data,
+            payload: {
+              mode: ack.data.mode,
+              victimCompanyId: ack.data.victimCompanyId,
+              victimTileIndex: ack.data.victimTileIndex,
+              victimProductName: ack.data.victimProductName,
+              effectiveFromRound: ack.data.effectiveFromRound,
+            },
           },
           {
             name: 'ranking.updated',
@@ -1163,12 +1175,21 @@ export async function createMeritumServer(options?: {
           requestId: req.requestId,
         }
       );
-      if (ack.ok) {
+      if (ack.ok && ack.data) {
         await db.saveSession(session);
         broadcastSessionSync(session, [
           {
             name: 'server.recovered',
-            payload: ack.data,
+            payload: {
+              upgradeId: ack.data.upgradeId,
+              companyId: ack.data.companyId,
+              attackerLostServer: ack.data.attackerLostServer,
+              targetTileIndex: ack.data.targetTileIndex,
+              targetProductName: ack.data.targetProductName,
+              costCents: ack.data.costCents,
+              effectiveFromRound: ack.data.effectiveFromRound,
+              shielded: ack.data.shielded,
+            },
           },
           {
             name: 'ledger.posted',

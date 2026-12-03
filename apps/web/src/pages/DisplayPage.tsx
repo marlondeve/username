@@ -56,10 +56,10 @@ export const DisplayPage: React.FC = () => {
   }, [sessionView?.phase, sessionView?.currentRoundId, isMuted]);
 
   useEffect(() => {
-    if (initialSession) {
+    if (connected && initialSession) {
       switchSession(initialSession);
     }
-  }, [initialSession, switchSession]);
+  }, [connected, initialSession, switchSession]);
 
   const qrConfig = normalizeQrConfig(sessionView?.display.qr);
   const qrFetchKey = `${sessionView?.id || ''}|${sessionView?.joinCode || 'MERITUM'}|${qrConfig.customBaseUrl}|${qrConfig.customFullUrl}|${qrConfig.darkColor}|${qrConfig.lightColor}|${qrConfig.errorCorrectionLevel}|${qrConfig.margin}`;
@@ -123,7 +123,7 @@ export const DisplayPage: React.FC = () => {
       className="flex h-screen w-screen flex-col overflow-hidden bg-[#040814] text-slate-100 select-none"
     >
       {/* Top Broadcast HUD Bar */}
-      <header className="flex items-center justify-between border-b border-slate-800/80 bg-slate-950/90 px-5 py-2.5 backdrop-blur-md">
+      <header className="flex items-center justify-between border-b border-slate-800/80 bg-slate-950/95 px-5 py-2.5">
         <div className="flex items-center gap-3">
           <div className="font-display text-base font-black tracking-wider text-cyan-400">
             MERITUM MARKET CONQUERORS
@@ -517,7 +517,7 @@ export const DisplayPage: React.FC = () => {
                       <div
                         data-testid="display-camera-focus-hud"
                         style={{ borderColor: fc.color }}
-                        className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-3 rounded-2xl border-2 bg-slate-950/92 px-4 py-2 shadow-2xl backdrop-blur-md"
+                        className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-3 rounded-2xl border-2 bg-slate-950/95 px-4 py-2 shadow-2xl"
                       >
                         <CompanyLogo companyId={focusCid} size="md" />
                         <div className="leading-tight">
@@ -558,7 +558,7 @@ export const DisplayPage: React.FC = () => {
               {/* Bottom 12-Company 2D6 Strip (Only in 3D mode until Phase V3 central grouped cards; reserved flex space so it never overlaps tiles) */}
               {sessionView.currentRound?.revealedRolls &&
                 !(localFallback2D || sessionView.display.fallback2D) && (
-                  <div className="shrink-0 mx-3 mb-2 grid grid-cols-6 gap-1.5 rounded-xl border border-slate-700/80 bg-slate-950/92 px-3 py-1.5 backdrop-blur-md">
+                  <div className="shrink-0 mx-3 mb-2 grid grid-cols-6 gap-1.5 rounded-xl border border-slate-700/80 bg-slate-950/95 px-3 py-1.5">
                     {COMPANY_IDS.map((cid) => {
                       const r = sessionView.currentRound?.revealedRolls?.[cid];
                       const c = COMPANIES[cid];

@@ -483,21 +483,27 @@ const AdaptiveOrthographicCamera: React.FC<{
   useFrame((_state, delta) => {
     const cam = camRef.current;
     if (!cam) return;
-    const alpha = view.display.reduceMotion ? 1 : 1 - Math.exp(-Math.min(delta, 0.08) * 6.5);
-
-    currentLookAtRef.current.lerp(desiredLookAtRef.current, alpha);
+    const posDistSq = currentLookAtRef.current.distanceToSquared(desiredLookAtRef.current);
     const prevZoom = currentZoomRef.current ?? desiredZoomRef.current;
-    const nextZoom = prevZoom + (desiredZoomRef.current - prevZoom) * alpha;
-    currentZoomRef.current = nextZoom;
+    const zoomDiff = Math.abs(desiredZoomRef.current - prevZoom);
+    if (posDistSq < 1e-6 && zoomDiff < 0.005) {
+      return;
+    }
 
-    cam.position.set(
-      currentLookAtRef.current.x + camOffset[0],
-      currentLookAtRef.current.y + camOffset[1],
-      currentLookAtRef.current.z + camOffset[2]
-    );
-    cam.lookAt(currentLookAtRef.current);
+    const alpha = view.display.reduceMotion ? 1 : 1 - Math.exp(-Math.min(delta, 0.08) * 6.5);
+    if (posDistSq >= 1e-6) {
+      currentLookAtRef.current.lerp(desiredLookAtRef.current, alpha);
+      cam.position.set(
+        currentLookAtRef.current.x + camOffset[0],
+        currentLookAtRef.current.y + camOffset[1],
+        currentLookAtRef.current.z + camOffset[2]
+      );
+      cam.lookAt(currentLookAtRef.current);
+    }
 
-    if (Math.abs(cam.zoom - nextZoom) > 0.005) {
+    if (zoomDiff >= 0.005) {
+      const nextZoom = prevZoom + (desiredZoomRef.current - prevZoom) * alpha;
+      currentZoomRef.current = nextZoom;
       cam.zoom = nextZoom;
       cam.updateProjectionMatrix();
     }
@@ -559,7 +565,7 @@ const BoardTile3D: React.FC<{
   view: PublicSessionView;
   logoVersion: number;
   lang: AppLanguage;
-}> = ({ tile, view, logoVersion, lang }) => {
+}> = React.memo(({ tile, view, logoVersion, lang }) => {
   const tileCount = view.tiles.length;
   const metrics = getBoard3DMetrics(tileCount);
   const geomSet = getBoardGeometrySet(tileCount);
@@ -591,17 +597,17 @@ const BoardTile3D: React.FC<{
       ? geomSet.tileSlabMid
       : geomSet.tileSlabInactive;
 
-  // Persistent per-tile 1024x1024 HiDPI CanvasTexture with hardware max anisotropy
+  // Persistent per-tile 512x512 CanvasTexture (4x lower VRAM than 1024px while staying >2x sharp even on live zoom)
   const gl = useThree((s) => s.gl);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const texture = useMemo(() => {
     const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 1024;
+    canvas.width = 512;
+    canvas.height = 512;
     canvasRef.current = canvas;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = Math.min(16, gl.capabilities.getMaxAnisotropy());
+    tex.anisotropy = Math.min(4, gl.capabilities.getMaxAnisotropy());
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
     tex.generateMipmaps = true;
@@ -614,7 +620,7 @@ const BoardTile3D: React.FC<{
     };
   }, [texture]);
 
-  // Redraw texture only when this tile's authoritative state, language, or logos actually change
+  // Redraw texture STRICTLY when this tile's authoritative stateKey actually changes!
   const stateKey = useMemo(() => {
     if (isCorner) {
       return `corner:${lang}:${tile.index}:${tile.type}:${view.rules.lapBonusCents}:${view.rules.fiscalAuditPenaltyCents}:${view.rules.capitalMarketDiscountCents}:${view.rules.enableInnovationDeck}`;
@@ -624,19 +630,48 @@ const BoardTile3D: React.FC<{
       .map((b) => `${b.ownerCompanyId}${b.pendingNextRound ? '*' : ''}`)
       .join(',');
     return `prod:${lang}:${productVisualState.name}:${productVisualState.priceCents}:${productVisualState.effectiveRentCents}:${productVisualState.nextRoundRentCents}:${productVisualState.isActiveNow}:${productVisualState.isPendingActivation}:${productVisualState.serversActive}:${productVisualState.serversPending}:${blkSig}:lv${logoVersion}`;
-  }, [isCorner, lang, tile.type, tile.index, view.rules, productVisualState, logoVersion]);
+  }, [
+    isCorner,
+    lang,
+    tile.type,
+    tile.index,
+    view.rules.lapBonusCents,
+    view.rules.fiscalAuditPenaltyCents,
+    view.rules.capitalMarketDiscountCents,
+    view.rules.enableInnovationDeck,
+    productVisualState,
+    logoVersion,
+  ]);
+
+  const drawArgsRef = useRef({
+    isCorner,
+    tileIndex: tile.index,
+    tileType: tile.type,
+    rules: view.rules,
+    productVisualState,
+    lang,
+  });
+  drawArgsRef.current = {
+    isCorner,
+    tileIndex: tile.index,
+    tileType: tile.type,
+    rules: view.rules,
+    productVisualState,
+    lang,
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    if (isCorner && tile.type !== 'PRODUCT') {
-      renderCornerTileCanvas(canvas, tile.type, view.rules, tile.index, lang);
-    } else if (productVisualState) {
-      const logo = getLoadedLogo(productVisualState.companyId);
-      renderProductTileCanvas(canvas, productVisualState, logo, lang);
+    const args = drawArgsRef.current;
+    if (args.isCorner && args.tileType !== 'PRODUCT') {
+      renderCornerTileCanvas(canvas, args.tileType, args.rules, args.tileIndex, args.lang);
+    } else if (args.productVisualState) {
+      const logo = getLoadedLogo(args.productVisualState.companyId);
+      renderProductTileCanvas(canvas, args.productVisualState, logo, args.lang);
     }
     texture.needsUpdate = true;
-  }, [stateKey, isCorner, tile.index, tile.type, view.rules, productVisualState, texture, lang]);
+  }, [stateKey, texture]);
 
   const totalServerRacks =
     productVisualState && (isActiveNow || isPendingActivation)
@@ -771,7 +806,7 @@ const BoardTile3D: React.FC<{
         })}
     </group>
   );
-};
+});
 
 const TokenGeometry3D: React.FC<{ shape: TokenShape; color: string }> = ({ shape, color }) => {
   const matProps = {
@@ -886,7 +921,7 @@ const CorporateToken3D: React.FC<{
   occupantsByTile: Map<number, CompanyId[]>;
   logoVersion: number;
   isFocused: boolean;
-}> = ({ companyId, view, occupantsByTile, logoVersion, isFocused }) => {
+}> = React.memo(({ companyId, view, occupantsByTile, logoVersion, isFocused }) => {
   const groupRef = useRef<THREE.Group>(null);
   const spireRef = useRef<THREE.Group>(null);
   const focusRingRef = useRef<THREE.Mesh>(null);
@@ -906,17 +941,17 @@ const CorporateToken3D: React.FC<{
   const progressRef = useRef<number>(1);
   const lastAnimatedRollIdRef = useRef<string | null>(null);
 
-  // Per-token circular medallion CanvasTexture (512x512 HiDPI, cleanly disposed on unmount)
+  // Per-token circular medallion CanvasTexture (256x256, crisp & lightweight on GPU)
   const gl = useThree((s) => s.gl);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const medallionTex = useMemo(() => {
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
+    canvas.width = 256;
+    canvas.height = 256;
     canvasRef.current = canvas;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = Math.min(16, gl.capabilities.getMaxAnisotropy());
+    tex.anisotropy = Math.min(4, gl.capabilities.getMaxAnisotropy());
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
     tex.generateMipmaps = true;
@@ -1075,7 +1110,7 @@ const CorporateToken3D: React.FC<{
       )}
     </group>
   );
-};
+});
 
 /**
  * 1:1 Square Dark Technological 3D Board Platform with Visible Thickness,
@@ -1085,17 +1120,17 @@ const BoardPlatform3D: React.FC<{
   tileCount: number;
   logoVersion: number;
   lang: AppLanguage;
-}> = ({ tileCount, logoVersion, lang }) => {
+}> = React.memo(({ tileCount, logoVersion, lang }) => {
   const gl = useThree((s) => s.gl);
   const geomSet = getBoardGeometrySet(tileCount);
   const { canvas: centerCanvas, texture: centerTex } = useMemo(() => {
     const c = document.createElement('canvas');
-    c.width = 2048;
-    c.height = 2048;
+    c.width = 1024;
+    c.height = 1024;
     renderCenterStageCanvas(c, getLoadedCenterEmblem(), lang);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = Math.min(16, gl.capabilities.getMaxAnisotropy());
+    t.anisotropy = Math.min(4, gl.capabilities.getMaxAnisotropy());
     t.minFilter = THREE.LinearMipmapLinearFilter;
     t.magFilter = THREE.LinearFilter;
     t.generateMipmaps = true;
@@ -1150,7 +1185,7 @@ const BoardPlatform3D: React.FC<{
       </mesh>
     </group>
   );
-};
+});
 
 function getActorAnchorWorldPos(
   actorId: ActorId,
@@ -1230,7 +1265,7 @@ const SettlementTransfers3D: React.FC<{
   );
 };
 
-export const Board3DScene: React.FC<{ view: PublicSessionView }> = ({ view }) => {
+export const Board3DScene: React.FC<{ view: PublicSessionView }> = React.memo(({ view }) => {
   const { lang } = useI18n();
   const [logoVersion, setLogoVersion] = useState(0);
 
@@ -1248,16 +1283,16 @@ export const Board3DScene: React.FC<{ view: PublicSessionView }> = ({ view }) =>
     );
   }
 
-  // True 2x WebGL supersampling on HIGH quality even on 1x 1920x1080 monitors/projectors
+  // Native-capped DPR so 1080p big screens/projectors stay at silky 60fps without forced 4K supersampling
   const nativeDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
   const dpr: number =
     view.display.quality === 'LOW'
       ? 1
       : view.display.quality === 'MEDIUM'
-        ? Math.max(1.5, Math.min(2, nativeDpr))
-        : Math.max(2, Math.min(2.5, nativeDpr));
+        ? Math.min(1.25, nativeDpr)
+        : Math.min(1.75, nativeDpr);
 
-  const shadowMapSize = view.display.quality === 'HIGH' ? 2048 : 1024;
+  const shadowMapSize = view.display.quality === 'HIGH' ? 1024 : 512;
   const tileCount = view.tiles.length;
   const boardMetrics = getBoard3DMetrics(tileCount);
   const occupantsByTile = useMemo(() => getOccupantsByTile(view), [view.teams]);
@@ -1341,4 +1376,4 @@ export const Board3DScene: React.FC<{ view: PublicSessionView }> = ({ view }) =>
       </div>
     </WebGLErrorBoundary>
   );
-};
+});

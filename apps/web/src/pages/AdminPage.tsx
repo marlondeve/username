@@ -82,10 +82,10 @@ export const AdminPage: React.FC = () => {
   });
 
   useEffect(() => {
-    if (initialSession && token) {
+    if (connected && initialSession && token) {
       switchSession(initialSession);
     }
-  }, [initialSession, token, switchSession]);
+  }, [connected, initialSession, token, switchSession]);
 
   const [pinInput, setPinInput] = useState('MERITUM-ADMIN-2026');
   const [authError, setAuthError] = useState<string | null>(null);

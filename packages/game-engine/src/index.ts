@@ -3299,29 +3299,26 @@ export function hackRivalServer(
     type: 'server.hacked',
     title:
       mode === 'STEAL'
-        ? `👾 ¡Servidor Hackeado! ${COMPANIES[params.companyId].shortName} → ${COMPANIES[victimCompanyId].shortName}`
-        : `👾 ¡Servidor Saboteado! ${COMPANIES[params.companyId].shortName} → ${COMPANIES[victimCompanyId].shortName}`,
+        ? `👾 ¡Servidor Hackeado! — ${COMPANIES[victimCompanyId].shortName}`
+        : `👾 ¡Servidor Saboteado! — ${COMPANIES[victimCompanyId].shortName}`,
     titleEn:
       mode === 'STEAL'
-        ? `👾 Server Hacked! ${COMPANIES[params.companyId].shortName} → ${COMPANIES[victimCompanyId].shortName}`
-        : `👾 Server Sabotaged! ${COMPANIES[params.companyId].shortName} → ${COMPANIES[victimCompanyId].shortName}`,
+        ? `👾 Server Hacked! — ${COMPANIES[victimCompanyId].shortName}`
+        : `👾 Server Sabotaged! — ${COMPANIES[victimCompanyId].shortName}`,
     detail:
-      mode === 'STEAL' && targetProduct
-        ? `${COMPANIES[params.companyId].name} hackeó el código ${normalizedCode} de ${COMPANIES[victimCompanyId].name} (${victimProduct.name}) y transfirió el servidor hacia ${targetProduct.name} (efectivo Ronda ${nextRound}).`
-        : `${COMPANIES[params.companyId].name} hackeó el código ${normalizedCode} y desactivó 1 servidor de ${COMPANIES[victimCompanyId].name} en ${victimProduct.name} (efectivo Ronda ${nextRound}).`,
+      mode === 'STEAL'
+        ? `Un atacante anónimo hackeó un servidor de ${COMPANIES[victimCompanyId].name} en ${victimProduct.name} (efectivo Ronda ${nextRound}).`
+        : `Un atacante anónimo saboteó 1 servidor de ${COMPANIES[victimCompanyId].name} en ${victimProduct.name} (efectivo Ronda ${nextRound}).`,
     detailEn:
-      mode === 'STEAL' && targetProduct
-        ? `${COMPANIES[params.companyId].name} hacked code ${normalizedCode} from ${COMPANIES[victimCompanyId].name} (${victimProduct.name}) and transferred the server to ${targetProduct.name} (effective Round ${nextRound}).`
-        : `${COMPANIES[params.companyId].name} hacked code ${normalizedCode} and disabled 1 server of ${COMPANIES[victimCompanyId].name} on ${victimProduct.name} (effective Round ${nextRound}).`,
-    actorId: params.companyId,
+      mode === 'STEAL'
+        ? `An anonymous attacker hacked a server of ${COMPANIES[victimCompanyId].name} on ${victimProduct.name} (effective Round ${nextRound}).`
+        : `An anonymous attacker sabotaged 1 server of ${COMPANIES[victimCompanyId].name} on ${victimProduct.name} (effective Round ${nextRound}).`,
+    actorId: 'SYSTEM',
     public: true,
     payload: {
       mode,
-      codeUsed: normalizedCode,
-      attackerCompanyId: params.companyId,
       victimCompanyId,
       victimTileIndex: victimProduct.tileIndex,
-      targetTileIndex: targetProduct ? targetProduct.tileIndex : null,
       effectiveFromRound: nextRound,
     },
     createdAt,
@@ -3622,23 +3619,17 @@ export function recoverHackedServer(
     type: 'server.recovered',
     title: `🛡️ Servidor Recuperado y Blindado — ${COMPANIES[params.companyId].shortName}`,
     titleEn: `🛡️ Server Recovered & Shielded — ${COMPANIES[params.companyId].shortName}`,
-    detail: `${COMPANIES[params.companyId].name} pagó ${formatMC(recoveryCostCents)} para recuperar y blindar su servidor (${upgrade.codeUsed ?? 'SRV'}) en ${targetProduct.name}${
-      attackerLostServer && attackerCompanyId
-        ? ` (retirado de ${COMPANIES[attackerCompanyId].name})`
-        : ''
+    detail: `${COMPANIES[params.companyId].name} pagó ${formatMC(recoveryCostCents)} para recuperar y blindar su servidor en ${targetProduct.name}${
+      attackerLostServer ? ' (retirado al atacante anónimo)' : ''
     }. Ya no podrá volver a ser robado (efectivo Ronda ${nextRound}).`,
-    detailEn: `${COMPANIES[params.companyId].name} paid ${formatMC(recoveryCostCents, true, 'en')} to recover and permanently shield server (${upgrade.codeUsed ?? 'SRV'}) on ${targetProduct.name}${
-      attackerLostServer && attackerCompanyId
-        ? ` (revoked from ${COMPANIES[attackerCompanyId].name})`
-        : ''
+    detailEn: `${COMPANIES[params.companyId].name} paid ${formatMC(recoveryCostCents, true, 'en')} to recover and permanently shield their server on ${targetProduct.name}${
+      attackerLostServer ? ' (revoked from the anonymous attacker)' : ''
     }. Immune to future hacks (effective Round ${nextRound}).`,
     actorId: params.companyId,
     public: true,
     payload: {
       upgradeId: upgrade.id,
-      codeUsed: upgrade.codeUsed,
       companyId: params.companyId,
-      attackerCompanyId,
       attackerLostServer,
       targetTileIndex: targetProduct.tileIndex,
       costCents: recoveryCostCents,
@@ -3672,7 +3663,7 @@ export function recoverHackedServer(
       upgradeId: upgrade.id,
       codeUsed: upgrade.codeUsed ?? '',
       companyId: params.companyId,
-      attackerCompanyId,
+      attackerCompanyId: ctx.role === 'TEAM' ? null : attackerCompanyId,
       attackerLostServer,
       targetTileIndex: targetProduct.tileIndex,
       targetProductName: targetProduct.name,
@@ -6409,9 +6400,25 @@ export function buildRoleSessionView(
     view.teamReceivables = session.receivables.filter(
       (r) => r.debtorCompanyId === cid || r.beneficiaryId === cid
     );
-    view.teamServerUpgrades = session.serverUpgrades.filter(
-      (u) => u.companyId === cid || u.hackedByCompanyId === cid
-    );
+    // Anonymous hacking privacy: NEVER leak attacker identity (hackedByCompanyId / hackedToTileIndex / reason) to the victim TEAM!
+    view.teamServerUpgrades = session.serverUpgrades
+      .filter((u) => u.companyId === cid || u.hackedByCompanyId === cid)
+      .map((u) => {
+        if (u.companyId === cid && u.hackedByCompanyId && u.hackedByCompanyId !== cid) {
+          return {
+            ...u,
+            hackedByCompanyId: undefined,
+            hackedToTileIndex: undefined,
+            reason:
+              u.status === 'HACKED'
+                ? lang === 'en'
+                  ? 'Hacked by an anonymous attacker'
+                  : 'Hackeado por un atacante anónimo'
+                : u.reason,
+          };
+        }
+        return u;
+      });
     view.teamServerQuizzes = (session.serverQuizChallenges ?? [])
       .filter(
         (q) =>

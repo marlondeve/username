@@ -21,6 +21,11 @@ export function useGameSocket(options: UseGameSocketOptions) {
   const [gameRemainingSeconds, setGameRemainingSeconds] = useState<number | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
   const socketRef = useRef<Socket | null>(null);
+  const sessionViewRef = useRef<PublicSessionView | null>(null);
+  const tokenRef = useRef<string | null>(token);
+
+  sessionViewRef.current = sessionView;
+  tokenRef.current = token;
 
   const setToken = useCallback(
     (newToken: string | null) => {
@@ -174,10 +179,11 @@ export function useGameSocket(options: UseGameSocketOptions) {
           resolve(errAck);
           return;
         }
+        const currentView = sessionViewRef.current;
         const fullPayload = {
-          sessionId: sessionView?.id ?? options.defaultSessionId ?? 'ses_live_meritum',
-          roundId: sessionView?.currentRoundId ?? 0,
-          version: sessionView?.version ?? 1,
+          sessionId: currentView?.id ?? options.defaultSessionId ?? 'ses_live_meritum',
+          roundId: currentView?.currentRoundId ?? 0,
+          version: currentView?.version ?? 1,
           ...payload,
           requestId,
         };
@@ -191,7 +197,7 @@ export function useGameSocket(options: UseGameSocketOptions) {
         });
       });
     },
-    [sessionView, options.defaultSessionId]
+    [options.defaultSessionId]
   );
 
   const switchSession = useCallback(
@@ -199,10 +205,10 @@ export function useGameSocket(options: UseGameSocketOptions) {
       return emitAction('session.join', {
         sessionId: sessionIdOrCode,
         joinCode: sessionIdOrCode,
-        token: token || undefined,
+        token: tokenRef.current || undefined,
       });
     },
-    [emitAction, token]
+    [emitAction]
   );
 
   return {
