@@ -26,6 +26,9 @@ import {
   MAX_OPERATORS_PER_TEAM,
   OfferCreateSchema,
   OfferRespondSchema,
+  PoliceAlert,
+  PoliceAlertArchiveSchema,
+  PoliceFineIssueSchema,
   ProductPurchaseSchema,
   ProductQuizActivateSchema,
   ProductQuizAnswerSchema,
@@ -48,6 +51,7 @@ import {
   activateWonProductWithCode,
   appendAuditLog,
   appendEvent,
+  archivePoliceAlert,
   assignTeamCaptain,
   buildRoleSessionView,
   calculateRanking,
@@ -58,6 +62,7 @@ import {
   decideServerUpgrade,
   extendPhaseTimer,
   hackRivalServer,
+  issuePoliceFine,
   joinTeamParticipant,
   kickParticipant,
   openInvestPhase,
@@ -145,6 +150,7 @@ export async function createMeritumServer(options?: {
   databaseUrl?: string;
   adminPin?: string;
   bankPin?: string;
+  policePin?: string;
 }): Promise<MeritumServerInstance> {
   const db = new GameDatabase({
     databaseUrl: options?.databaseUrl,
@@ -154,6 +160,7 @@ export async function createMeritumServer(options?: {
 
   const adminPin = options?.adminPin ?? process.env.ADMIN_PIN ?? 'MERITUM-ADMIN-2026';
   const bankPin = options?.bankPin ?? process.env.BANK_PIN ?? 'MERITUM-BANK-2026';
+  const policePin = options?.policePin ?? process.env.POLICE_PIN ?? 'MERITUM-POLICE-2026';
 
   const sessions = new Map<string, GameSession>();
   const roleTokens = new Map<string, RoleSession>();
@@ -305,6 +312,17 @@ export async function createMeritumServer(options?: {
     }
   }
 
+  function emitPoliceAlertToOfficers(session: GameSession, alert: PoliceAlert) {
+    for (const [socketId, sMeta] of socketMetaMap.entries()) {
+      if (
+        sMeta.sessionId === session.id &&
+        (sMeta.role === 'POLICE' || sMeta.role === 'ADMIN')
+      ) {
+        io.sockets.sockets.get(socketId)?.emit('police.alert', alert);
+      }
+    }
+  }
+
   // REST Endpoints
   app.get('/api/health', (_req, res) => {
     const lanIp = detectLanIpv4();
@@ -408,7 +426,7 @@ export async function createMeritumServer(options?: {
 
   app.post('/api/auth/role', async (req, res) => {
     const { role, pin, sessionId } = req.body as {
-      role: 'ADMIN' | 'BANK' | 'DISPLAY';
+      role: 'ADMIN' | 'BANK' | 'DISPLAY' | 'POLICE';
       pin?: string;
       sessionId?: string;
     };
@@ -422,6 +440,11 @@ export async function createMeritumServer(options?: {
     } else if (role === 'BANK') {
       if (pin !== bankPin) {
         res.status(401).json({ ok: false, code: 'INVALID_PIN', error: 'PIN de Banca incorrecto.' });
+        return;
+      }
+    } else if (role === 'POLICE') {
+      if (pin !== policePin) {
+        res.status(401).json({ ok: false, code: 'INVALID_PIN', error: 'PIN de Policía incorrecto.' });
         return;
       }
     } else if (role !== 'DISPLAY') {
@@ -1053,6 +1076,7 @@ export async function createMeritumServer(options?: {
       }
       const req = parsed.data;
       const session = findSessionByIdOrCode(req.sessionId || meta.sessionId);
+      const policeCountBefore = (session.policeAlerts ?? []).length;
       const ack = hackRivalServer(
         session,
         {
@@ -1079,6 +1103,10 @@ export async function createMeritumServer(options?: {
             payload: { ranking: session.ranking },
           },
         ]);
+        const newAlerts = (session.policeAlerts ?? []).slice(policeCountBefore);
+        for (const alert of newAlerts) {
+          emitPoliceAlertToOfficers(session, alert);
+        }
       }
       cb?.(ack);
     });
@@ -1143,6 +1171,7 @@ export async function createMeritumServer(options?: {
       }
       const req = parsed.data;
       const session = findSessionByIdOrCode(req.sessionId || meta.sessionId);
+      const policeCountBefore = (session.policeAlerts ?? []).length;
       const ack = resolveBankInvoiceDilemma(
         session,
         {
@@ -1185,6 +1214,90 @@ export async function createMeritumServer(options?: {
           });
         }
         broadcastSessionSync(session, eventsToEmit);
+        const newAlerts = (session.policeAlerts ?? []).slice(policeCountBefore);
+        for (const alert of newAlerts) {
+          emitPoliceAlertToOfficers(session, alert);
+        }
+      }
+      cb?.(ack);
+    });
+
+    socket.on('police.fine.issue', async (raw: unknown, cb?: (ack: ActionAck) => void) => {
+      const parsed = PoliceFineIssueSchema.safeParse(raw);
+      if (!parsed.success) {
+        cb?.({
+          ok: false,
+          requestId: 'invalid',
+          code: 'VALIDATION_ERROR',
+          error: parsed.error.issues[0]?.message ?? 'Datos inválidos para emitir multa policial.',
+        });
+        return;
+      }
+      const req = parsed.data;
+      const session = findSessionByIdOrCode(req.sessionId || meta.sessionId);
+      const ack = issuePoliceFine(
+        session,
+        {
+          alertId: req.alertId,
+          amountCents: req.amountCents,
+          reason: req.reason,
+        },
+        {
+          role: meta.role,
+          actorId: meta.role === 'POLICE' ? 'POLICE' : 'ADMIN',
+          requestId: req.requestId,
+        }
+      );
+      if (ack.ok && ack.data) {
+        await db.saveSession(session);
+        broadcastSessionSync(session, [
+          {
+            name: 'ledger.posted',
+            payload: { roundId: session.currentRoundId, kind: 'POLICE_FINE' },
+          },
+          {
+            name: 'ranking.updated',
+            payload: { ranking: session.ranking },
+          },
+        ]);
+        for (const [socketId, sMeta] of socketMetaMap.entries()) {
+          if (
+            sMeta.sessionId === session.id &&
+            sMeta.role === 'TEAM' &&
+            sMeta.companyId === ack.data.alert.companyId
+          ) {
+            io.sockets.sockets.get(socketId)?.emit('police.fine', ack.data.alert);
+          }
+        }
+      }
+      cb?.(ack);
+    });
+
+    socket.on('police.alert.archive', async (raw: unknown, cb?: (ack: ActionAck) => void) => {
+      const parsed = PoliceAlertArchiveSchema.safeParse(raw);
+      if (!parsed.success) {
+        cb?.({
+          ok: false,
+          requestId: 'invalid',
+          code: 'VALIDATION_ERROR',
+          error: 'Datos inválidos para archivar alerta policial.',
+        });
+        return;
+      }
+      const req = parsed.data;
+      const session = findSessionByIdOrCode(req.sessionId || meta.sessionId);
+      const ack = archivePoliceAlert(
+        session,
+        { alertId: req.alertId, reopen: req.reopen },
+        {
+          role: meta.role,
+          actorId: meta.role === 'POLICE' ? 'POLICE' : 'ADMIN',
+          requestId: req.requestId,
+        }
+      );
+      if (ack.ok) {
+        await db.saveSession(session);
+        broadcastSessionSync(session);
       }
       cb?.(ack);
     });
@@ -2178,6 +2291,7 @@ if (isMain) {
       console.log(`   /display   -> Pantalla Gigante 3D Cinematográfica`);
       console.log(`   /admin     -> Dirección del Evento (PIN: ${process.env.ADMIN_PIN || 'MERITUM-ADMIN-2026'})`);
       console.log(`   /bank      -> Operación Financiera (PIN: ${process.env.BANK_PIN || 'MERITUM-BANK-2026'})`);
+      console.log(`   /police    -> Policía del Mercado (PIN: ${process.env.POLICE_PIN || 'MERITUM-POLICE-2026'})`);
       console.log(`   /play      -> Participantes Móviles (Join: ${srv.getRealSession().joinCode} / Demo: ${srv.getDemoSession().joinCode})`);
       console.log(`=============================================================`);
     })

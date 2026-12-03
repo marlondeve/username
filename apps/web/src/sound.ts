@@ -57,6 +57,13 @@ class SoundController {
     setTimeout(() => this.playTone(659.25, 0.15, 'triangle', 0.09), 150);
     setTimeout(() => this.playTone(783.99, 0.3, 'triangle', 0.11), 300);
   }
+
+  public playPoliceAlert(muted: boolean) {
+    if (muted) return;
+    this.playTone(880, 0.16, 'sawtooth', 0.07);
+    setTimeout(() => this.playTone(660, 0.16, 'sawtooth', 0.07), 170);
+    setTimeout(() => this.playTone(880, 0.18, 'sawtooth', 0.07), 340);
+  }
 }
 
 export const soundFX = new SoundController();

@@ -524,6 +524,9 @@ export class GameDatabase {
       if (!Array.isArray(parsed.bankInvoiceDilemmas)) {
         parsed.bankInvoiceDilemmas = [];
       }
+      if (!Array.isArray(parsed.policeAlerts)) {
+        parsed.policeAlerts = [];
+      }
       parsed.gameStartedAt = parsed.gameStartedAt ?? null;
       parsed.gameDeadlineAt = parsed.gameDeadlineAt ?? null;
       parsed.gamePausedRemainingMs = parsed.gamePausedRemainingMs ?? null;

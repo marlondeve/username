@@ -1153,7 +1153,7 @@ function getActorAnchorWorldPos(
   view: PublicSessionView,
   occupantsByTile: Map<number, CompanyId[]>
 ): [number, number, number] {
-  if (actorId === 'BANK' || actorId === 'SYSTEM' || actorId === 'ADMIN') {
+  if (actorId === 'BANK' || actorId === 'SYSTEM' || actorId === 'ADMIN' || actorId === 'POLICE') {
     return [0, 0.65, 0];
   }
   const tileCount = view.tiles.length;

@@ -510,6 +510,15 @@ export const AdminPage: React.FC = () => {
       accent: 'border-amber-500/40 hover:border-amber-400',
     },
     {
+      key: 'police',
+      icon: '🚔',
+      label: 'Policía Móvil',
+      routeTag: '/police',
+      href: withBase(`/police?session=${encodeURIComponent(activeCode)}`),
+      publicUrl: `${publicBaseForDisplay}/police?session=${encodeURIComponent(activeCode)}`,
+      accent: 'border-blue-500/50 hover:border-blue-400',
+    },
+    {
       key: 'play',
       icon: '📱',
       label: 'Jugadores',
@@ -629,7 +638,7 @@ export const AdminPage: React.FC = () => {
           </button>
         </div>
 
-        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6">
           {quickLaunchUrls.map((u) => (
             <div
               key={u.key}

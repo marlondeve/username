@@ -27,8 +27,8 @@ export const COMPANY_IDS = [
 
 export type CompanyId = (typeof COMPANY_IDS)[number];
 export const CompanyIdSchema = z.enum(COMPANY_IDS);
-export type ActorId = CompanyId | 'BANK' | 'ADMIN' | 'SYSTEM';
-export type RoleType = 'TEAM' | 'BANK' | 'ADMIN' | 'DISPLAY';
+export type ActorId = CompanyId | 'BANK' | 'ADMIN' | 'POLICE' | 'SYSTEM';
+export type RoleType = 'TEAM' | 'BANK' | 'ADMIN' | 'DISPLAY' | 'POLICE';
 
 export function createCompanyRecord<T>(factory: (companyId: CompanyId) => T): Record<CompanyId, T> {
   const result = {} as Record<CompanyId, T>;
@@ -1456,6 +1456,32 @@ export interface BankInvoiceDilemma {
 export interface PublicBankInvoiceDilemma
   extends Omit<BankInvoiceDilemma, 'penaltyAmountCents' | 'reducedGainCents'> {}
 
+export type PoliceAlertKind = 'UNETHICAL_CAUGHT' | 'SERVER_HACK_DETECTED';
+export type PoliceAlertStatus = 'OPEN' | 'IGNORED' | 'FINED';
+
+export interface PoliceAlert {
+  id: string;
+  sessionId: string;
+  roundId: number;
+  companyId: CompanyId;
+  kind: PoliceAlertKind;
+  sourceCorner?: CornerDilemmaTheme;
+  victimCompanyId?: CompanyId;
+  codeUsed?: string;
+  tileIndex?: number;
+  title: string;
+  detail: string;
+  status: PoliceAlertStatus;
+  finedAmountCents: number | null;
+  paidCashCents: number;
+  unpaidReceivableCents: number;
+  fineReason: string | null;
+  finedAtRound: number | null;
+  finedAt: string | null;
+  dismissedAt: string | null;
+  createdAt: string;
+}
+
 export interface Offer {
   id: string;
   sessionId: string;
@@ -1563,6 +1589,7 @@ export interface JournalEntry {
     | 'LOAN_REPAYMENT'
     | 'RECEIVABLE_CREATED'
     | 'RECEIVABLE_SETTLED'
+    | 'POLICE_FINE'
     | 'ADMIN_COMPENSATION';
   description: string;
   lines: JournalLine[];
@@ -1838,6 +1865,7 @@ export interface GameSession {
   usedServerCodes: string[];
   usedProductCodes: string[];
   bankInvoiceDilemmas: BankInvoiceDilemma[];
+  policeAlerts: PoliceAlert[];
   offers: Offer[];
   loans: Loan[];
   receivables: Receivable[];
@@ -1906,6 +1934,10 @@ export interface PublicSessionView {
   teamServerUpgrades?: ServerUpgrade[];
   teamServerQuizzes?: PublicServerQuizChallenge[];
   teamBankDilemmas?: PublicBankInvoiceDilemma[];
+  /** Fines actually issued by the Police to this TEAM (never exposes un-fined open detections!) */
+  teamPoliceFines?: PoliceAlert[];
+  /** All police detection alerts (visible strictly to POLICE and ADMIN roles) */
+  policeAlerts?: PoliceAlert[];
   usedServerCodesCount?: number;
   usedProductCodesCount?: number;
   bankLoans?: Loan[];
@@ -1953,6 +1985,21 @@ export const ServerRecoverSchema = ActionEnvelopeSchema.extend({
   companyId: CompanyIdSchema,
   upgradeId: z.string().min(1),
   targetTileIndex: z.number().int().min(0).max(MAX_BOARD_TILES - 1).optional(),
+});
+
+export const PoliceFineIssueSchema = z.object({
+  sessionId: z.string().min(1),
+  requestId: z.string().min(1),
+  alertId: z.string().min(1),
+  amountCents: z.number().int().positive().max(10000000),
+  reason: z.string().trim().max(240).optional(),
+});
+
+export const PoliceAlertArchiveSchema = z.object({
+  sessionId: z.string().min(1),
+  requestId: z.string().min(1),
+  alertId: z.string().min(1),
+  reopen: z.boolean().optional(),
 });
 
 export const ProductQuizStartSchema = ActionEnvelopeSchema.extend({

@@ -449,4 +449,101 @@ describe('Meritum Server — PostgreSQL Persistence, Logos & 12-Team Integration
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   }, 30000);
+
+  it('Police console authenticates with POLICE_PIN, receives live alerts, and enforces mandatory fines via WebSocket', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'meritum_police_test_'));
+    const srv = await createMeritumServer({ port: 0, pgliteDataDir: tmpDir });
+    const baseUrl = `http://127.0.0.1:${srv.port}`;
+    const sockets: ClientSocket[] = [];
+
+    try {
+      // Wrong PIN rejected
+      const badAuth = await fetch(`${baseUrl}/api/auth/role`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'POLICE', pin: 'WRONG' }),
+      }).then((r) => r.json());
+      expect(badAuth.ok).toBe(false);
+
+      // Valid POLICE PIN succeeds
+      const polAuth = await fetch(`${baseUrl}/api/auth/role`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'POLICE', pin: 'MERITUM-POLICE-2026' }),
+      }).then((r) => r.json());
+      expect(polAuth.ok).toBe(true);
+      expect(polAuth.role).toBe('POLICE');
+
+      const policeSock = createClientSocket(baseUrl, {
+        auth: { token: polAuth.token, role: 'POLICE', sessionId: 'MERITUM' },
+      });
+      await new Promise<void>((resolve) => policeSock.on('connect', () => resolve()));
+      sockets.push(policeSock);
+
+      // Join OPENAI player socket
+      const oaiJoin = await fetch(`${baseUrl}/api/sessions/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ joinCode: 'MERITUM', name: 'Elena', companyId: 'OPENAI' }),
+      }).then((r) => r.json());
+      const oaiSock = createClientSocket(baseUrl, {
+        auth: { token: oaiJoin.token, role: 'TEAM', sessionId: 'MERITUM' },
+      });
+      await new Promise<void>((resolve) => oaiSock.on('connect', () => resolve()));
+      sockets.push(oaiSock);
+
+      // Seed an active game round + open police alert for OPENAI
+      const real = srv.getRealSession();
+      startNextRound(real, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'srv_pol_r1' });
+      real.policeAlerts.push({
+        id: 'pol_ws_test_1',
+        sessionId: real.id,
+        roundId: 1,
+        companyId: 'OPENAI',
+        kind: 'UNETHICAL_CAUGHT',
+        sourceCorner: 'GOVERNMENT',
+        title: '🚨 Opción Poco Ética Fallida (Gobierno)',
+        detail: 'OpenAI fue sorprendida evadiendo impuesto estatal.',
+        status: 'OPEN',
+        finedAmountCents: null,
+        paidCashCents: 0,
+        unpaidReceivableCents: 0,
+        fineReason: null,
+        finedAtRound: null,
+        finedAt: null,
+        dismissedAt: null,
+        createdAt: new Date().toISOString(),
+      });
+
+      const oaiReceivedFine = new Promise<{ id: string; finedAmountCents: number }>((resolve) => {
+        oaiSock.once('police.fine', (payload) => resolve(payload));
+      });
+
+      const fineAck = await new Promise<{ ok: boolean }>((resolve) => {
+        policeSock.emit(
+          'police.fine.issue',
+          {
+            sessionId: real.id,
+            requestId: 'ws_pol_fine_1',
+            alertId: 'pol_ws_test_1',
+            amountCents: toCents(120),
+            reason: 'Evasión tributaria detectada',
+          },
+          (ack: { ok: boolean }) => resolve(ack)
+        );
+      });
+      expect(fineAck.ok).toBe(true);
+
+      const fineNotice = await oaiReceivedFine;
+      expect(fineNotice.id).toBe('pol_ws_test_1');
+      expect(fineNotice.finedAmountCents).toBe(toCents(120));
+      expect(real.teams.OPENAI.cashCents).toBe(toCents(880));
+    } finally {
+      for (const s of sockets) {
+        s.disconnect();
+      }
+      await srv.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }, 30000);
 });

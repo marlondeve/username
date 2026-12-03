@@ -15,6 +15,7 @@ import {
   BANK_INVOICE_SCENARIOS,
   SERVER_QUIZ_BANK,
   activateWonProductWithCode,
+  archivePoliceAlert,
   buildRoleSessionView,
   calculateEffectiveRentCents,
   calculateRanking,
@@ -25,6 +26,7 @@ import {
   decideBankLoan,
   getTeamServerAllowanceStats,
   hackRivalServer,
+  issuePoliceFine,
   joinTeamParticipant,
   kickParticipant,
   openInvestPhase,
@@ -2485,6 +2487,172 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
     openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'gm_inv_1' });
     closeCurrentRound(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'gm_close_1' });
     expect(session.bankInvoiceDilemmas.every((d) => d.status !== 'PENDING')).toBe(true);
+
+    verifySessionInvariants(session);
+  });
+
+  it('35. Police Console: alerts on failed unethical choices & 20% on server hacks, allows custom mandatory fines at any time (even after archiving), enforces secrecy & ledger invariants', () => {
+    const session = createGameSession({
+      rules: { enableInnovationDeck: false, maxRounds: 5 },
+    });
+
+    // Round 1: OPENAI lands on #39 (Gobierno), NVIDIA lands on #13 (Market), AWS lands on #10 (own product)
+    session.teams.OPENAI.position = 37;
+    session.teams.NVIDIA.position = 11;
+    session.teams.AWS.position = 8;
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'pol_r1' });
+    for (const cid of ['OPENAI', 'NVIDIA', 'AWS'] as const) {
+      submitTeamRoll(session, cid, {
+        role: 'TEAM',
+        actorId: cid,
+        requestId: `pol_roll_${cid}`,
+        rng: () => [1, 1],
+      });
+    }
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'pol_settle_1',
+      rng: () => [1, 1],
+    });
+
+    const oaiCard = session.bankInvoiceDilemmas.find((d) => d.companyId === 'OPENAI')!;
+    const nvdaCard = session.bankInvoiceDilemmas.find((d) => d.companyId === 'NVIDIA')!;
+
+    // 1. NVIDIA picks unethical and succeeds (80%) -> NO Police alert!
+    resolveBankInvoiceDilemma(
+      session,
+      { companyId: 'NVIDIA', dilemmaId: nvdaCard.id, decision: 'EVADE_UNETHICAL' },
+      { role: 'TEAM', actorId: 'NVIDIA', requestId: 'pol_nvda_ok', bankAuditRng: () => 0.7 }
+    );
+    expect(session.policeAlerts.length).toBe(0);
+
+    // 2. OPENAI picks unethical and FAILS (20%) -> Police alert generated immediately!
+    resolveBankInvoiceDilemma(
+      session,
+      { companyId: 'OPENAI', dilemmaId: oaiCard.id, decision: 'EVADE_UNETHICAL' },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'pol_oai_fail', bankAuditRng: () => 0.05 }
+    );
+    expect(session.policeAlerts.length).toBe(1);
+    const unethicalAlert = session.policeAlerts[0];
+    expect(unethicalAlert.kind).toBe('UNETHICAL_CAUGHT');
+    expect(unethicalAlert.companyId).toBe('OPENAI');
+    expect(unethicalAlert.status).toBe('OPEN');
+
+    // 3. Server hack 20% police detection check
+    openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'pol_inv_1' });
+    purchaseOwnProduct(
+      session,
+      { companyId: 'AWS', tileIndex: 10 },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'pol_aws_buy' }
+    );
+    const srvCode1 = SERVER_ACCESS_CODES_192[10];
+    const srvCode2 = SERVER_ACCESS_CODES_192[11];
+    requestServerUpgrade(
+      session,
+      { companyId: 'AWS', tileIndex: 10, code: srvCode1 },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'pol_aws_srv1' }
+    );
+
+    // TESLA hacks AWS undetected by Police (80%: rng = 0.6) -> still 1 police alert
+    expect(
+      hackRivalServer(
+        session,
+        { companyId: 'TESLA', targetTileIndex: null, code: srvCode1 },
+        {
+          role: 'TEAM',
+          actorId: 'TESLA',
+          requestId: 'pol_tsla_hk',
+          policeHackDetectRng: () => 0.6,
+        }
+      ).ok
+    ).toBe(true);
+    expect(session.policeAlerts.length).toBe(1);
+
+    // AWS installs 2nd server -> STRIPE hacks it and triggers 20% Police detection (rng = 0.05)!
+    requestServerUpgrade(
+      session,
+      { companyId: 'AWS', tileIndex: 10, code: srvCode2 },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'pol_aws_srv2' }
+    );
+    expect(
+      hackRivalServer(
+        session,
+        { companyId: 'STRIPE', targetTileIndex: null, code: srvCode2 },
+        {
+          role: 'TEAM',
+          actorId: 'STRIPE',
+          requestId: 'pol_strp_hk',
+          policeHackDetectRng: () => 0.05,
+        }
+      ).ok
+    ).toBe(true);
+    expect(session.policeAlerts.length).toBe(2);
+    const hackAlert = session.policeAlerts[1];
+    expect(hackAlert.kind).toBe('SERVER_HACK_DETECTED');
+    expect(hackAlert.companyId).toBe('STRIPE');
+    expect(hackAlert.status).toBe('OPEN');
+
+    // Secrecy check: POLICE sees both alerts, STRIPE sees 0 fines before Police acts!
+    const policeView = buildRoleSessionView(session, { role: 'POLICE' });
+    expect(policeView.policeAlerts?.length).toBe(2);
+    const stripeViewBefore = buildRoleSessionView(session, { role: 'TEAM', companyId: 'STRIPE' });
+    expect(stripeViewBefore.policeAlerts).toBeUndefined();
+    expect(stripeViewBefore.teamPoliceFines?.length).toBe(0);
+
+    // Non-Police role cannot issue fines
+    const badFine = issuePoliceFine(
+      session,
+      { alertId: hackAlert.id, amountCents: toCents(100) },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'pol_forbid' }
+    );
+    expect(badFine.ok).toBe(false);
+    expect(badFine.code).toBe('FORBIDDEN_ROLE');
+
+    // Police archives STRIPE's alert (decides to hold off) -> STILL retains the option to fine it later!
+    const archiveAck = archivePoliceAlert(
+      session,
+      { alertId: hackAlert.id },
+      { role: 'POLICE', actorId: 'POLICE', requestId: 'pol_arch' }
+    );
+    expect(archiveAck.ok).toBe(true);
+    expect(hackAlert.status).toBe('IGNORED');
+
+    // Later, Police decides to fine STRIPE 175 MC on the archived alert (mandatory payment to BANK)
+    const stripeCashBefore = session.teams.STRIPE.cashCents;
+    const bankCashBefore = session.bankCashCents;
+    const fineAck = issuePoliceFine(
+      session,
+      {
+        alertId: hackAlert.id,
+        amountCents: toCents(175),
+        reason: 'Delito informático verificado',
+      },
+      { role: 'POLICE', actorId: 'POLICE', requestId: 'pol_fine_1' }
+    );
+    expect(fineAck.ok).toBe(true);
+    expect(fineAck.data?.paidCashCents).toBe(toCents(175));
+    expect(fineAck.data?.unpaidReceivableCents).toBe(0);
+    expect(session.teams.STRIPE.cashCents).toBe(stripeCashBefore - toCents(175));
+    expect(session.bankCashCents).toBe(bankCashBefore + toCents(175));
+
+    // STRIPE now immediately receives the mandatory fine notification in its team view!
+    const stripeViewAfter = buildRoleSessionView(session, { role: 'TEAM', companyId: 'STRIPE' });
+    expect(stripeViewAfter.teamPoliceFines?.length).toBe(1);
+    expect(stripeViewAfter.teamPoliceFines?.[0].finedAmountCents).toBe(toCents(175));
+
+    // Cannot double-fine the same alert
+    const dupFine = issuePoliceFine(
+      session,
+      { alertId: hackAlert.id, amountCents: toCents(50) },
+      { role: 'POLICE', actorId: 'POLICE', requestId: 'pol_fine_dup' }
+    );
+    expect(dupFine.ok).toBe(false);
+    expect(dupFine.code).toBe('ALERT_ALREADY_FINED');
+
+    // Police may choose NEVER to fine OPENAI's open alert (leave it open across round close cleanly)
+    closeCurrentRound(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'pol_close_1' });
+    expect(unethicalAlert.status).toBe('OPEN');
 
     verifySessionInvariants(session);
   });

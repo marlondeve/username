@@ -24,6 +24,7 @@ import {
 } from '../components/MobileDiceStage.js';
 import { MobileFullBoard } from '../components/MobileFullBoard.js';
 import { ZoomedMobileBoard } from '../components/ZoomedMobileBoard.js';
+import { soundFX } from '../sound.js';
 import { withBase } from '../basePath.js';
 
 type MobileTab = 'TURN' | 'ASSETS' | 'MARKET' | 'BANK';
@@ -89,6 +90,7 @@ export const PlayPage: React.FC = () => {
   const [hackSubmitting, setHackSubmitting] = useState(false);
   const [recoveringUpgradeId, setRecoveringUpgradeId] = useState<string | null>(null);
   const [dismissedHackedIds, setDismissedHackedIds] = useState<string[]>([]);
+  const [dismissedPoliceFineIds, setDismissedPoliceFineIds] = useState<string[]>([]);
   const [dismissedRejectedLoanIds, setDismissedRejectedLoanIds] = useState<string[]>([]);
   const [dismissedSpectatorDilemmaId, setDismissedSpectatorDilemmaId] = useState<string | null>(
     null
@@ -248,6 +250,18 @@ export const PlayPage: React.FC = () => {
       setResolvedBankDilemma(null);
     }
   }, [sessionView?.phase, sessionView?.currentRoundId]);
+
+  // Sound alert on player phone when a brand-new mandatory Police fine arrives
+  const alertedPoliceFineIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const fines = sessionView?.teamPoliceFines ?? [];
+    for (const f of fines) {
+      if (!alertedPoliceFineIdsRef.current.has(f.id)) {
+        alertedPoliceFineIdsRef.current.add(f.id);
+        soundFX.playPoliceAlert(false);
+      }
+    }
+  }, [sessionView?.teamPoliceFines]);
 
   // If the server auto-rolled for this team when entering MOVE_SETTLE, animate the revealed dice cleanly
   useEffect(() => {
@@ -608,6 +622,11 @@ export const PlayPage: React.FC = () => {
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const unseenRejectedLoan =
     rejectedLoans.find((l) => !dismissedRejectedLoanIds.includes(l.id)) ?? null;
+  const myPoliceFines = (sessionView.teamPoliceFines ?? [])
+    .slice()
+    .sort((a, b) => (b.finedAt ?? '').localeCompare(a.finedAt ?? ''));
+  const unseenPoliceFine =
+    myPoliceFines.find((f) => !dismissedPoliceFineIds.includes(f.id)) ?? null;
   const myReceivables = sessionView.teamReceivables ?? [];
   const myOpenDebts = myReceivables.filter(
     (r) => r.debtorCompanyId === myCompanyId && r.status === 'OPEN'
@@ -2567,6 +2586,30 @@ export const PlayPage: React.FC = () => {
               </div>
             )}
 
+            {myPoliceFines.length > 0 && (
+              <div data-testid="play-police-fines-list" className="space-y-1">
+                <div className="text-[10px] font-bold uppercase text-blue-300">
+                  🚔 Multas Policiales Recibidas ({myPoliceFines.length})
+                </div>
+                {myPoliceFines.slice(0, 4).map((f) => (
+                  <div
+                    key={f.id}
+                    className="rounded-xl border border-blue-500/45 bg-blue-950/40 px-2.5 py-1.5 text-[11px]"
+                  >
+                    <div className="flex items-center justify-between font-bold text-blue-100">
+                      <span>🚔 Multa obligatoria: -{formatMC(f.finedAmountCents ?? 0)}</span>
+                      <span className="font-mono-num text-[9px] text-blue-300">
+                        R{f.finedAtRound ?? f.roundId}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-slate-300">
+                      {f.fineReason || f.title}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
             <section className="glass-card p-3 text-xs space-y-2">
               <div className="flex items-center justify-between">
                 <span className="font-display text-[10px] font-extrabold uppercase text-cyan-400">
@@ -3662,6 +3705,69 @@ export const PlayPage: React.FC = () => {
             </div>
           );
         })()}
+
+      {/* MANDATORY POLICE FINE NOTIFICATION MODAL */}
+      {unseenPoliceFine && (
+        <div
+          data-testid="play-police-fine-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-3 backdrop-blur-md"
+        >
+          <div className="glass-panel w-full max-w-md rounded-2xl border-2 border-blue-400 p-4 space-y-3 shadow-2xl shadow-blue-950/60">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-400 bg-gradient-to-br from-blue-600/40 to-rose-600/40 text-xl">
+                🚔
+              </span>
+              <div className="min-w-0 leading-tight">
+                <div className="font-display text-[11px] font-black uppercase text-rose-300">
+                  ¡DETECTADO POR LA POLICÍA!
+                </div>
+                <div className="text-sm font-black text-white truncate">
+                  Multa Obligatoria Aplicada
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-rose-500/50 bg-rose-950/45 p-3 text-center">
+              <div className="text-[10px] font-bold uppercase text-rose-200">
+                Monto de la Multa Obligatoria
+              </div>
+              <div className="mt-0.5 font-mono-num text-2xl font-black text-rose-300">
+                -{formatMC(unseenPoliceFine.finedAmountCents ?? 0)}
+              </div>
+              <div className="mt-1 font-mono-num text-[10px] text-slate-200">
+                Descontado en efectivo: {formatMC(unseenPoliceFine.paidCashCents)}
+                {unseenPoliceFine.unpaidReceivableCents > 0 && (
+                  <span className="text-amber-300 font-bold">
+                    {' '}
+                    • Saldo en Mora: {formatMC(unseenPoliceFine.unpaidReceivableCents)}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-xs space-y-1">
+              <div className="font-extrabold text-blue-300">{unseenPoliceFine.title}</div>
+              <div className="text-slate-200 leading-relaxed">{unseenPoliceFine.detail}</div>
+              {unseenPoliceFine.fineReason && (
+                <div className="mt-1 border-t border-slate-800 pt-1 text-[11px] text-amber-200">
+                  <strong>Motivo Policial:</strong> {unseenPoliceFine.fineReason}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              data-testid="play-police-fine-ack-btn"
+              onClick={() =>
+                setDismissedPoliceFineIds((prev) => [...prev, unseenPoliceFine.id])
+              }
+              className="btn-primary w-full py-2.5 text-xs font-black"
+            >
+              Entendido (Multa Registrada)
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 1-Page Participant Rules Modal */}
       {showRulesModal && (

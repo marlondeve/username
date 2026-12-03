@@ -32,6 +32,7 @@ import {
   PRODUCT_ACTIVATION_CODE_SET,
   PRODUCT_PITY_ROLL_THRESHOLD,
   Participant,
+  PoliceAlert,
   Product,
   ProductSnapshot,
   PublicBankInvoiceDilemma,
@@ -87,6 +88,7 @@ export {
 };
 
 export const BANK_EVASION_DETECTION_PROBABILITY = 0.2;
+export const POLICE_HACK_DETECTION_PROBABILITY = 0.2;
 
 export type DiceRng = () => [number, number];
 export type UnitRng = () => number;
@@ -106,8 +108,10 @@ export interface EngineActionContext {
   requestId: string;
   now?: Date;
   rng?: DiceRng;
-  /** Optional unit RNG in [0, 1) for deterministic testing of Bank evasion detection (20%) */
+  /** Optional unit RNG in [0, 1) for deterministic testing of 20% unethical detection */
   bankAuditRng?: UnitRng;
+  /** Optional unit RNG in [0, 1) for deterministic testing of 20% Police detection on server hacks */
+  policeHackDetectRng?: UnitRng;
 }
 
 function nowIso(ctx?: { now?: Date }): string {
@@ -488,6 +492,7 @@ export function createGameSession(options?: {
     usedServerCodes: [],
     usedProductCodes: [],
     bankInvoiceDilemmas: [],
+    policeAlerts: [],
     offers: [],
     loans: [],
     receivables: [],
@@ -932,7 +937,8 @@ function settleMandatoryObligation(
       | 'INNOVATION_EVENT'
       | 'LOAN_REPAYMENT'
       | 'BANK_INVOICE_PAYMENT'
-      | 'BANK_INVOICE_PENALTY';
+      | 'BANK_INVOICE_PENALTY'
+      | 'POLICE_FINE';
     receivableCategory: Receivable['category'];
     tileIndex: number;
     description: string;
@@ -961,7 +967,8 @@ function settleMandatoryObligationWithMaxCash(
       | 'INNOVATION_EVENT'
       | 'LOAN_REPAYMENT'
       | 'BANK_INVOICE_PAYMENT'
-      | 'BANK_INVOICE_PENALTY';
+      | 'BANK_INVOICE_PENALTY'
+      | 'POLICE_FINE';
     receivableCategory: Receivable['category'];
     tileIndex: number;
     description: string;
@@ -1054,7 +1061,9 @@ function settleMandatoryObligationWithMaxCash(
           ? 'FISCAL_AUDIT'
           : params.kind === 'INNOVATION_EVENT'
             ? 'INNOVATION_EVENT'
-            : 'RECEIVABLE_CREATED',
+            : params.kind === 'POLICE_FINE'
+              ? 'POLICE_FINE'
+              : 'RECEIVABLE_CREATED',
     description: params.description,
     lines,
     createdAt: params.createdAt,
@@ -2389,6 +2398,28 @@ export function resolveBankInvoiceDilemma(
           actorId: params.companyId,
           createdAt,
         });
+
+        session.policeAlerts ??= [];
+        session.policeAlerts.push({
+          id: makeId('pol'),
+          sessionId: session.id,
+          roundId: dilemma.roundId,
+          companyId: params.companyId,
+          kind: 'UNETHICAL_CAUGHT',
+          sourceCorner: cornerTheme,
+          tileIndex: dilemma.tileIndex,
+          title: `🚨 Opción Poco Ética Fallida (${cornerLabel})`,
+          detail: `${COMPANIES[params.companyId].name} falló una opción no ética en ${cornerLabel} ("${dilemma.invoiceTitle}"). Su ganancia fue recortada a +${formatMC(reducedGain)}.`,
+          status: 'OPEN',
+          finedAmountCents: null,
+          paidCashCents: 0,
+          unpaidReceivableCents: 0,
+          fineReason: null,
+          finedAtRound: null,
+          finedAt: null,
+          dismissedAt: null,
+          createdAt,
+        });
       } else {
         const desc = `${cornerLabel} (${dilemma.invoiceTitle}): ${COMPANIES[params.companyId].name} obtuvo ganancia ampliada de +${formatMC(targetUnethicalGain)}`;
         creditCompanyFromBank(targetUnethicalGain, `corner_gain_uneth_${dilemma.id}`, desc);
@@ -2477,6 +2508,28 @@ export function resolveBankInvoiceDilemma(
         title: `🚨 Evasión Detectada (${cornerLabel}) — ${COMPANIES[params.companyId].name}`,
         detail: `${COMPANIES[params.companyId].name} fue sancionada en ${cornerLabel} con pago aumentado (${formatMC(penalty)}).`,
         actorId: params.companyId,
+        createdAt,
+      });
+
+      session.policeAlerts ??= [];
+      session.policeAlerts.push({
+        id: makeId('pol'),
+        sessionId: session.id,
+        roundId: dilemma.roundId,
+        companyId: params.companyId,
+        kind: 'UNETHICAL_CAUGHT',
+        sourceCorner: cornerTheme,
+        tileIndex: dilemma.tileIndex,
+        title: `🚨 Opción Poco Ética Fallida (${cornerLabel})`,
+        detail: `${COMPANIES[params.companyId].name} fue sorprendida evadiendo un pago en ${cornerLabel} ("${dilemma.invoiceTitle}", recargo de ${formatMC(penalty)}).`,
+        status: 'OPEN',
+        finedAmountCents: null,
+        paidCashCents: 0,
+        unpaidReceivableCents: 0,
+        fineReason: null,
+        finedAtRound: null,
+        finedAt: null,
+        dismissedAt: null,
         createdAt,
       });
     } else {
@@ -3191,6 +3244,36 @@ export function hackRivalServer(
     createdAt,
   });
 
+  // 20% hidden probability of alerting the Police console when a server hack occurs!
+  const policeRoll = (ctx.policeHackDetectRng ?? defaultCryptoUnitRng)();
+  if (policeRoll < POLICE_HACK_DETECTION_PROBABILITY) {
+    session.policeAlerts ??= [];
+    session.policeAlerts.push({
+      id: makeId('pol'),
+      sessionId: session.id,
+      roundId: session.currentRoundId,
+      companyId: params.companyId,
+      kind: 'SERVER_HACK_DETECTED',
+      victimCompanyId,
+      codeUsed: normalizedCode,
+      tileIndex: victimProduct.tileIndex,
+      title: `👾 Hackeo de Servidor Detectado`,
+      detail:
+        mode === 'STEAL' && targetProduct
+          ? `${COMPANIES[params.companyId].name} hackeó el servidor (${normalizedCode}) de ${COMPANIES[victimCompanyId].name} (${victimProduct.name}) y lo trasladó a ${targetProduct.name}.`
+          : `${COMPANIES[params.companyId].name} saboteó el servidor (${normalizedCode}) de ${COMPANIES[victimCompanyId].name} en ${victimProduct.name}.`,
+      status: 'OPEN',
+      finedAmountCents: null,
+      paidCashCents: 0,
+      unpaidReceivableCents: 0,
+      fineReason: null,
+      finedAtRound: null,
+      finedAt: null,
+      dismissedAt: null,
+      createdAt,
+    });
+  }
+
   return {
     ok: true,
     requestId: ctx.requestId,
@@ -3487,6 +3570,219 @@ export function recoverHackedServer(
       effectiveFromRound: nextRound,
       shielded: true,
     },
+    sessionVersion: session.version,
+  };
+}
+
+export interface PoliceFineResult {
+  alert: PoliceAlert;
+  paidCashCents: number;
+  unpaidReceivableCents: number;
+}
+
+/**
+ * Issues a mandatory Police fine against a previously detected company (OPEN or IGNORED alert).
+ * The Police defines the custom MC amount and chooses WHEN to enforce it (or may choose never to).
+ * Payment is mandatory to BANK via balanced double-entry ledger; any unpaid shortfall becomes an OPEN
+ * receivable putting the company in default (mora).
+ */
+export function issuePoliceFine(
+  session: GameSession,
+  params: {
+    alertId: string;
+    amountCents: number;
+    reason?: string;
+  },
+  ctx: EngineActionContext
+): ActionAck<PoliceFineResult> {
+  if (ctx.role !== 'POLICE' && ctx.role !== 'ADMIN') {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'FORBIDDEN_ROLE',
+      error: 'Solo la Policía o Administración pueden emitir multas policiales.',
+    };
+  }
+  if (session.paused) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'SESSION_PAUSED',
+      error: 'La sesión está en pausa.',
+    };
+  }
+  if (session.phase === 'LOBBY' || session.phase === 'FINISHED') {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'INVALID_PHASE',
+      error: `No se pueden emitir multas policiales en la fase ${session.phase}.`,
+    };
+  }
+  if (!Number.isFinite(params.amountCents) || params.amountCents <= 0) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'INVALID_FINE_AMOUNT',
+      error: 'El monto de la multa debe ser mayor a 0 MC.',
+    };
+  }
+
+  session.policeAlerts ??= [];
+  const alert = session.policeAlerts.find((a) => a.id === params.alertId);
+  if (!alert) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'POLICE_ALERT_NOT_FOUND',
+      error: 'No se encontró la alerta policial indicada.',
+    };
+  }
+  if (alert.status === 'FINED') {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'ALERT_ALREADY_FINED',
+      error: 'Esta alerta policial ya fue multada anteriormente.',
+    };
+  }
+
+  const createdAt = nowIso(ctx);
+  const fineAmountCents = Math.round(params.amountCents);
+  const cleanReason =
+    params.reason?.trim() ||
+    (alert.kind === 'SERVER_HACK_DETECTED'
+      ? `Multa policial por hackeo de servidor (${alert.codeUsed ?? 'SRV'})`
+      : `Multa policial por infracción ética detectada`);
+  const desc = `Multa Policial Obligatoria (${COMPANIES[alert.companyId].name}): ${cleanReason} — ${formatMC(fineAmountCents)}`;
+
+  const settled = settleMandatoryObligation(session, {
+    roundId: session.currentRoundId,
+    phase: session.phase,
+    idempotencyKey: `police_fine_${alert.id}`,
+    debtorId: alert.companyId,
+    beneficiaryId: 'BANK',
+    amountCents: fineAmountCents,
+    kind: 'POLICE_FINE',
+    receivableCategory: 'BANK_PENALTY',
+    tileIndex: alert.tileIndex ?? 0,
+    description: desc,
+    createdAt,
+  });
+
+  alert.status = 'FINED';
+  alert.finedAmountCents = fineAmountCents;
+  alert.paidCashCents = settled.paidCashCents;
+  alert.unpaidReceivableCents = settled.unpaidReceivableCents;
+  alert.fineReason = cleanReason;
+  alert.finedAtRound = session.currentRoundId;
+  alert.finedAt = createdAt;
+  alert.dismissedAt = null;
+
+  updateInDefaultFlags(session);
+  session.version += 1;
+  session.updatedAt = createdAt;
+  calculateRanking(session);
+
+  appendEvent(session, {
+    type: 'police.fineIssued',
+    title: `🚔 Multa Policial — ${COMPANIES[alert.companyId].shortName}`,
+    detail: `La Policía detectó a ${COMPANIES[alert.companyId].name} y emitió una multa obligatoria de ${formatMC(fineAmountCents)}: ${cleanReason}.${
+      settled.unpaidReceivableCents > 0
+        ? ` (Pagado: ${formatMC(settled.paidCashCents)}, Mora: ${formatMC(settled.unpaidReceivableCents)})`
+        : ''
+    }`,
+    actorId: 'POLICE',
+    public: true,
+    payload: {
+      alertId: alert.id,
+      companyId: alert.companyId,
+      amountCents: fineAmountCents,
+      paidCashCents: settled.paidCashCents,
+      unpaidReceivableCents: settled.unpaidReceivableCents,
+    },
+    createdAt,
+  });
+
+  appendAuditLog(session, {
+    actorId: 'POLICE',
+    role: ctx.role,
+    action: 'POLICE_FINE_ISSUED',
+    reason: cleanReason,
+    metadata: {
+      alertId: alert.id,
+      companyId: alert.companyId,
+      kind: alert.kind,
+      amountCents: fineAmountCents,
+      paidCashCents: settled.paidCashCents,
+      unpaidReceivableCents: settled.unpaidReceivableCents,
+    },
+    createdAt,
+  });
+
+  return {
+    ok: true,
+    requestId: ctx.requestId,
+    data: {
+      alert,
+      paidCashCents: settled.paidCashCents,
+      unpaidReceivableCents: settled.unpaidReceivableCents,
+    },
+    sessionVersion: session.version,
+  };
+}
+
+/**
+ * Archives (marks IGNORED) or reopens an unfined Police alert.
+ * Archiving NEVER removes the Police's option to issue a fine on that alert later!
+ */
+export function archivePoliceAlert(
+  session: GameSession,
+  params: { alertId: string; reopen?: boolean },
+  ctx: EngineActionContext
+): ActionAck<PoliceAlert> {
+  if (ctx.role !== 'POLICE' && ctx.role !== 'ADMIN') {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'FORBIDDEN_ROLE',
+      error: 'Solo la Policía o Administración pueden gestionar alertas policiales.',
+    };
+  }
+  session.policeAlerts ??= [];
+  const alert = session.policeAlerts.find((a) => a.id === params.alertId);
+  if (!alert) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'POLICE_ALERT_NOT_FOUND',
+      error: 'No se encontró la alerta policial.',
+    };
+  }
+  if (alert.status === 'FINED') {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'ALERT_ALREADY_FINED',
+      error: 'No se puede archivar una alerta que ya fue multada.',
+    };
+  }
+
+  const createdAt = nowIso(ctx);
+  if (params.reopen) {
+    alert.status = 'OPEN';
+    alert.dismissedAt = null;
+  } else {
+    alert.status = 'IGNORED';
+    alert.dismissedAt = createdAt;
+  }
+  session.version += 1;
+  session.updatedAt = createdAt;
+
+  return {
+    ok: true,
+    requestId: ctx.requestId,
+    data: alert,
     sessionVersion: session.version,
   };
 }
@@ -5789,6 +6085,12 @@ export function buildRoleSessionView(
     view.teamBankDilemmas = (session.bankInvoiceDilemmas ?? [])
       .filter((d) => d.companyId === cid && d.roundId === session.currentRoundId)
       .map(toPublicBankDilemma);
+    // Strict secrecy: teams ONLY see fines actually issued by Police, NEVER unfined detections!
+    view.teamPoliceFines = (session.policeAlerts ?? []).filter(
+      (a) => a.companyId === cid && a.status === 'FINED'
+    );
+  } else if (viewer.role === 'POLICE') {
+    view.policeAlerts = session.policeAlerts ?? [];
   } else if (viewer.role === 'BANK') {
     view.bankLoans = session.loans;
     view.bankReceivables = session.receivables;
@@ -5799,6 +6101,7 @@ export function buildRoleSessionView(
     view.bankLoans = session.loans;
     view.bankReceivables = session.receivables;
     view.bankServerUpgrades = session.serverUpgrades;
+    view.policeAlerts = session.policeAlerts ?? [];
     view.teamServerQuizzes = (session.serverQuizChallenges ?? [])
       .filter((q) => q.roundId === session.currentRoundId || q.status === 'WON_AWAITING_CODE')
       .map(toPublicServerQuiz);
