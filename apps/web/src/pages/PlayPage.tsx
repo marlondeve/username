@@ -540,15 +540,26 @@ export const PlayPage: React.FC = () => {
       (o.status === 'PENDING' && o.sellerCompanyId === myCompanyId) ||
       (o.status === 'COUNTERED' && o.buyerCompanyId === myCompanyId)
   );
-  const mySentOffers = myOffers
-    .filter((o) => o.buyerCompanyId === myCompanyId)
-    .slice(-5)
-    .reverse();
+  const myAllSentOffers = myOffers.filter((o) => o.buyerCompanyId === myCompanyId);
+  const myPendingSentOffer =
+    myAllSentOffers.find((o) => o.status === 'PENDING' || o.status === 'COUNTERED') ?? null;
+  const myOfferThisRound =
+    myAllSentOffers.find((o) => o.roundCreated === sessionView.currentRoundId) ?? null;
+  const offerLockedThisRound = Boolean(myPendingSentOffer || myOfferThisRound);
+  const mySentOffers = myAllSentOffers.slice(-5).reverse();
+
   const myLoans = sessionView.teamLoans ?? [];
   const pendingLoans = myLoans.filter((l) => l.status === 'PENDING');
+  const myPendingLoan = pendingLoans[0] ?? null;
+  const myLoanThisRound =
+    myLoans.find((l) => l.roundRequested === sessionView.currentRoundId) ?? null;
+  const loanLockedThisRound = Boolean(myPendingLoan || myLoanThisRound);
   const activeLoans = myLoans.filter((l) => l.status === 'ACTIVE');
   const rejectedLoans = myLoans
     .filter((l) => l.status === 'REJECTED')
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const expiredLoans = myLoans
+    .filter((l) => l.status === 'EXPIRED')
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const unseenRejectedLoan =
     rejectedLoans.find((l) => !dismissedRejectedLoanIds.includes(l.id)) ?? null;
@@ -1829,25 +1840,39 @@ export const PlayPage: React.FC = () => {
           <div data-testid="play-market-panel" className="space-y-2.5">
             {incomingOffers.length > 0 && (
               <div className="space-y-1.5">
-                <div className="font-display text-[10px] font-extrabold uppercase text-amber-400">
-                  Ofertas Recibidas ({incomingOffers.length})
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-display text-[10px] font-extrabold uppercase text-amber-400">
+                    Ofertas Recibidas ({incomingOffers.length})
+                  </span>
+                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
+                    Máx 1 por empresa
+                  </span>
                 </div>
                 {incomingOffers.map((off) => {
                   const pName = sessionView.products[off.tileIndex]?.name ?? `#${off.tileIndex}`;
+                  const buyerMeta = COMPANIES[off.buyerCompanyId];
                   return (
                     <div
                       key={off.id}
                       data-testid={`play-incoming-offer-${off.id}`}
-                      className="rounded-xl border border-amber-400/50 bg-amber-950/30 p-2.5 text-xs"
+                      style={{ borderColor: `${buyerMeta.color}88` }}
+                      className="rounded-xl border bg-amber-950/30 p-2.5 text-xs"
                     >
-                      <div className="flex items-center justify-between font-bold text-white">
-                        <span>25% de {pName}</span>
-                        <span className="font-mono-num text-amber-300">
+                      <div className="flex items-center justify-between gap-2 font-bold text-white">
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <CompanyLogo companyId={off.buyerCompanyId} size="xs" />
+                          <span className="truncate">25% de {pName}</span>
+                        </span>
+                        <span className="font-mono-num text-amber-300 shrink-0">
                           {formatMC(off.priceCents)}
                         </span>
                       </div>
-                      <div className="text-[10px] text-slate-300">
-                        De: {COMPANIES[off.buyerCompanyId].name} (Efectivo R{sessionView.currentRoundId + 1})
+                      <div className="mt-0.5 text-[10px] text-slate-300">
+                        De: <strong style={{ color: buyerMeta.color }}>{buyerMeta.name}</strong>{' '}
+                        (Efectivo R{sessionView.currentRoundId + 1})
+                      </div>
+                      <div className="mt-0.5 text-[9px] text-amber-200/85">
+                        ⌛ Responde antes de que cierre la ventana INVEST o expirará automáticamente.
                       </div>
                       <div className="mt-2 grid grid-cols-2 gap-1.5">
                         <button
@@ -1898,9 +1923,39 @@ export const PlayPage: React.FC = () => {
                   Ofertar 25% en Productos Activos {sessionView.phase !== 'INVEST' ? '(Fase INVEST)' : ''}
                 </span>
                 <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 font-mono-num text-[9px] font-bold text-cyan-300">
-                  {negotiableActiveProducts.length} disp.
+                  Máx 1/ronda · {negotiableActiveProducts.length} disp.
                 </span>
               </div>
+
+              {offerLockedThisRound && (
+                <div
+                  data-testid="play-offer-limit-banner"
+                  className={`rounded-xl border px-2.5 py-2 text-[11px] font-semibold ${
+                    myPendingSentOffer
+                      ? 'border-amber-400/50 bg-amber-950/40 text-amber-200'
+                      : 'border-slate-700 bg-slate-900/90 text-slate-300'
+                  }`}
+                >
+                  {myPendingSentOffer ? (
+                    <>
+                      ⏳ <strong>Oferta pendiente de respuesta</strong> (25% de{' '}
+                      {sessionView.products[myPendingSentOffer.tileIndex]?.name ??
+                        `#${myPendingSentOffer.tileIndex}`}
+                      ). No puedes enviar otra oferta hasta recibir respuesta o cerrar la ventana de inversión (si no responden antes del cierre, expirará automáticamente).
+                    </>
+                  ) : myOfferThisRound ? (
+                    <>
+                      🔒 <strong>Cupo de oferta utilizado en Ronda {sessionView.currentRoundId}</strong> (
+                      {myOfferThisRound.status === 'ACCEPTED'
+                        ? 'Aceptada'
+                        : myOfferThisRound.status === 'REJECTED'
+                          ? 'Rechazada'
+                          : 'Expirada'}
+                      ). Espera a que se habilite la próxima fase de inversión para enviar otra oferta.
+                    </>
+                  ) : null}
+                </div>
+              )}
 
               {negotiableActiveProducts.length > 0 ? (
                 <>
@@ -1914,13 +1969,13 @@ export const PlayPage: React.FC = () => {
                           key={p.tileIndex}
                           type="button"
                           data-testid={`play-market-product-pill-${p.tileIndex}`}
-                          disabled={!isCaptain}
+                          disabled={!isCaptain || offerLockedThisRound}
                           onClick={() => handleQuickSelectOfferProduct(p.tileIndex)}
                           style={{
                             borderColor: isPicked ? fc.color : 'rgba(148,163,184,0.28)',
                             backgroundColor: isPicked ? `${fc.color}24` : 'rgba(15,23,42,0.85)',
                           }}
-                          className="flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-left transition-colors disabled:opacity-65 disabled:cursor-not-allowed"
+                          className="flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-left transition-colors disabled:opacity-55 disabled:cursor-not-allowed"
                         >
                           <CompanyLogo companyId={p.founderCompanyId} size="xs" />
                           <div className="leading-tight">
@@ -1942,7 +1997,7 @@ export const PlayPage: React.FC = () => {
                   <div className="space-y-1.5">
                     <select
                       data-testid="play-offer-product-select"
-                      disabled={!isCaptain}
+                      disabled={!isCaptain || offerLockedThisRound}
                       value={offerTileIndex}
                       onChange={(e) => {
                         const idx = Number(e.target.value);
@@ -1960,7 +2015,7 @@ export const PlayPage: React.FC = () => {
                     <div className="grid grid-cols-2 gap-1.5">
                       <select
                         data-testid="play-offer-seller-select"
-                        disabled={!isCaptain}
+                        disabled={!isCaptain || offerLockedThisRound}
                         value={offerSellerId}
                         onChange={(e) => setOfferSellerId(e.target.value as CompanyId)}
                         className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-white disabled:opacity-55 disabled:cursor-not-allowed"
@@ -1981,7 +2036,7 @@ export const PlayPage: React.FC = () => {
                         data-testid="play-offer-price-input"
                         type="number"
                         min={1}
-                        disabled={!isCaptain}
+                        disabled={!isCaptain || offerLockedThisRound}
                         value={offerPriceMc}
                         onChange={(e) => setOfferPriceMc(e.target.value)}
                         placeholder="Precio MC"
@@ -1997,10 +2052,11 @@ export const PlayPage: React.FC = () => {
                       !isCaptain ||
                       myTeam.inDefault ||
                       sessionView.phase !== 'INVEST' ||
+                      offerLockedThisRound ||
                       validOfferSellers.length === 0
                     }
                     onClick={async () => {
-                      if (!isCaptain) return;
+                      if (!isCaptain || offerLockedThisRound) return;
                       const ack = await emitAction('offer.create', {
                         buyerCompanyId: myCompanyId,
                         sellerCompanyId: offerSellerId,
@@ -2017,7 +2073,11 @@ export const PlayPage: React.FC = () => {
                   >
                     {isSpectator
                       ? '👁 Modo Espectador (Solo Ver)'
-                      : `Enviar Oferta (${offerPriceMc} MC por 25%)`}
+                      : myPendingSentOffer
+                        ? '⏳ Esperando respuesta de tu oferta...'
+                        : myOfferThisRound
+                          ? `🔒 1 oferta ya usada en Ronda ${sessionView.currentRoundId}`
+                          : `Enviar Oferta (${offerPriceMc} MC por 25%)`}
                   </button>
                 </>
               ) : (
@@ -2041,6 +2101,9 @@ export const PlayPage: React.FC = () => {
                         className="flex items-center justify-between gap-2 rounded-lg bg-slate-900/90 px-2 py-1.5 text-[11px]"
                       >
                         <span className="truncate text-slate-200">
+                          <span className="font-mono-num text-[9px] text-slate-400">
+                            R{off.roundCreated}
+                          </span>{' '}
                           25% {pName} ({COMPANIES[off.sellerCompanyId].badge}) ·{' '}
                           <strong className="font-mono-num text-white">
                             {formatMC(off.priceCents, false)} MC
@@ -2054,7 +2117,9 @@ export const PlayPage: React.FC = () => {
                                 ? 'bg-rose-500/20 text-rose-300'
                                 : off.status === 'PENDING'
                                   ? 'bg-amber-500/20 text-amber-300'
-                                  : 'bg-slate-800 text-slate-400'
+                                  : off.status === 'EXPIRED'
+                                    ? 'bg-slate-700/80 text-slate-300'
+                                    : 'bg-slate-800 text-slate-400'
                           }`}
                         >
                           {off.status === 'ACCEPTED'
@@ -2063,7 +2128,9 @@ export const PlayPage: React.FC = () => {
                               ? '✕ RECHAZADA'
                               : off.status === 'PENDING'
                                 ? '⏳ PENDIENTE'
-                                : off.status}
+                                : off.status === 'EXPIRED'
+                                  ? '⌛ EXPIRADA'
+                                  : off.status}
                         </span>
                       </div>
                     );
@@ -2122,16 +2189,45 @@ export const PlayPage: React.FC = () => {
                   Solicitar Préstamo Bancario
                 </span>
                 <span className="text-[10px] text-slate-400">
-                  10% • {sessionView.rules.loanTermRounds} rondas
+                  Máx 1/ronda · 10% • {sessionView.rules.loanTermRounds} rondas
                 </span>
               </div>
+
+              {loanLockedThisRound && (
+                <div
+                  data-testid="play-loan-limit-banner"
+                  className={`rounded-xl border px-2.5 py-2 text-[11px] font-semibold ${
+                    myPendingLoan
+                      ? 'border-amber-400/50 bg-amber-950/40 text-amber-200'
+                      : 'border-slate-700 bg-slate-900/90 text-slate-300'
+                  }`}
+                >
+                  {myPendingLoan ? (
+                    <>
+                      ⏳ <strong>Solicitud en revisión por la Banca</strong> ({formatMC(myPendingLoan.principalCents)}). No puedes solicitar otro préstamo hasta que responda o cierre la ventana de inversión (si no responde antes del cierre, expirará automáticamente).
+                    </>
+                  ) : myLoanThisRound ? (
+                    <>
+                      🔒 <strong>Cupo de préstamo utilizado en Ronda {sessionView.currentRoundId}</strong> (
+                      {myLoanThisRound.status === 'ACTIVE' || myLoanThisRound.status === 'REPAID'
+                        ? 'Aprobado'
+                        : myLoanThisRound.status === 'REJECTED'
+                          ? 'Rechazado'
+                          : myLoanThisRound.status === 'EXPIRED'
+                            ? 'Expirado sin respuesta'
+                            : myLoanThisRound.status}
+                      ). Espera a que se habilite la próxima fase de inversión para solicitar otro.
+                    </>
+                  ) : null}
+                </div>
+              )}
 
               <div className="grid grid-cols-4 gap-1">
                 {['100', '200', '300', '500'].map((amt) => (
                   <button
                     key={amt}
                     type="button"
-                    disabled={!isCaptain}
+                    disabled={!isCaptain || loanLockedThisRound}
                     onClick={() => setLoanPrincipalMc(amt)}
                     className={`rounded-lg border py-1 font-mono-num text-[11px] font-bold disabled:opacity-55 disabled:cursor-not-allowed ${
                       loanPrincipalMc === amt
@@ -2151,7 +2247,7 @@ export const PlayPage: React.FC = () => {
                   min={100}
                   max={500}
                   step={50}
-                  disabled={!isCaptain}
+                  disabled={!isCaptain || loanLockedThisRound}
                   value={loanPrincipalMc}
                   onChange={(e) => setLoanPrincipalMc(e.target.value)}
                   className="w-24 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 font-mono-num text-xs text-white disabled:opacity-55 disabled:cursor-not-allowed"
@@ -2159,9 +2255,14 @@ export const PlayPage: React.FC = () => {
                 <button
                   type="button"
                   data-testid="play-request-loan-btn"
-                  disabled={!connected || !isCaptain || sessionView.phase !== 'INVEST'}
+                  disabled={
+                    !connected ||
+                    !isCaptain ||
+                    sessionView.phase !== 'INVEST' ||
+                    loanLockedThisRound
+                  }
                   onClick={async () => {
-                    if (!isCaptain) return;
+                    if (!isCaptain || loanLockedThisRound) return;
                     const ack = await emitAction('loan.request', {
                       companyId: myCompanyId,
                       principalCents: toCents(Number(loanPrincipalMc)),
@@ -2174,7 +2275,11 @@ export const PlayPage: React.FC = () => {
                 >
                   {isSpectator
                     ? '👁 Modo Espectador (Solo Ver)'
-                    : `Pedir ${loanPrincipalMc} MC (Dev. ${Math.round(Number(loanPrincipalMc) * 1.1)})`}
+                    : myPendingLoan
+                      ? '⏳ Esperando respuesta de Banca...'
+                      : myLoanThisRound
+                        ? `🔒 1 préstamo ya usado en Ronda ${sessionView.currentRoundId}`
+                        : `Pedir ${loanPrincipalMc} MC (Dev. ${Math.round(Number(loanPrincipalMc) * 1.1)})`}
                 </button>
               </div>
             </section>
@@ -2231,6 +2336,30 @@ export const PlayPage: React.FC = () => {
                     >
                       Amortizar
                     </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {expiredLoans.length > 0 && (
+              <div data-testid="play-expired-loans-list" className="space-y-1">
+                <div className="text-[10px] font-bold uppercase text-slate-400">
+                  Solicitudes Expiradas sin Respuesta ({expiredLoans.length})
+                </div>
+                {expiredLoans.slice(0, 3).map((ln) => (
+                  <div
+                    key={ln.id}
+                    className="rounded-xl border border-slate-700 bg-slate-900/80 px-2.5 py-1.5 text-[11px]"
+                  >
+                    <div className="flex items-center justify-between font-bold text-slate-300">
+                      <span>⌛ Préstamo {formatMC(ln.principalCents)} expirado</span>
+                      <span className="font-mono-num text-[9px] text-slate-400">
+                        R{ln.roundRequested}
+                      </span>
+                    </div>
+                    {ln.reason && (
+                      <div className="mt-0.5 text-[10px] text-slate-400">{ln.reason}</div>
+                    )}
                   </div>
                 ))}
               </div>

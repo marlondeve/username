@@ -3003,6 +3003,35 @@ export function createShareOffer(
   const phaseErr = checkPausedOrWrongPhase(session, ctx, 'INVEST');
   if (phaseErr) return phaseErr as ActionAck<Offer>;
 
+  const existingPendingOffer = session.offers.find(
+    (o) =>
+      o.buyerCompanyId === params.buyerCompanyId &&
+      (o.status === 'PENDING' || o.status === 'COUNTERED')
+  );
+  if (existingPendingOffer) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'OFFER_ALREADY_PENDING',
+      error:
+        'Ya tienes una oferta de compra pendiente de respuesta. Debes esperar respuesta o el cierre de la ventana de inversión.',
+    };
+  }
+
+  const existingRoundOffer = session.offers.find(
+    (o) =>
+      o.buyerCompanyId === params.buyerCompanyId &&
+      o.roundCreated === session.currentRoundId
+  );
+  if (existingRoundOffer) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'OFFER_ROUND_LIMIT_REACHED',
+      error: `Solo se permite 1 oferta de compra por ronda habilitada (Ronda ${session.currentRoundId}). Espera a la próxima fase de inversión para enviar otra.`,
+    };
+  }
+
   if (params.buyerCompanyId === params.sellerCompanyId) {
     return {
       ok: false,
@@ -3080,7 +3109,7 @@ export function createShareOffer(
     id: makeId('off'),
     sessionId: session.id,
     roundCreated: session.currentRoundId,
-    expiresAtRound: params.expiresAtRound ?? session.currentRoundId,
+    expiresAtRound: session.currentRoundId,
     tileIndex: params.tileIndex,
     blockIndex: null,
     buyerCompanyId: params.buyerCompanyId,
@@ -3374,6 +3403,33 @@ export function requestBankLoan(
   const phaseErr = checkPausedOrWrongPhase(session, ctx, 'INVEST');
   if (phaseErr) return phaseErr as ActionAck<Loan>;
 
+  const existingPendingLoan = session.loans.find(
+    (l) => l.borrowerCompanyId === params.companyId && l.status === 'PENDING'
+  );
+  if (existingPendingLoan) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'LOAN_ALREADY_PENDING',
+      error:
+        'Ya tienes una solicitud de préstamo pendiente de respuesta de la Banca. Debes esperar respuesta o el cierre de la ventana de inversión.',
+    };
+  }
+
+  const existingRoundLoan = session.loans.find(
+    (l) =>
+      l.borrowerCompanyId === params.companyId &&
+      l.roundRequested === session.currentRoundId
+  );
+  if (existingRoundLoan) {
+    return {
+      ok: false,
+      requestId: ctx.requestId,
+      code: 'LOAN_ROUND_LIMIT_REACHED',
+      error: `Solo se permite 1 solicitud de préstamo por ronda habilitada (Ronda ${session.currentRoundId}). Espera a la próxima fase de inversión para solicitar otro.`,
+    };
+  }
+
   if (
     params.principalCents < session.rules.loanMinPrincipalCents ||
     params.principalCents > session.rules.loanMaxPrincipalCents
@@ -3439,6 +3495,9 @@ export function decideBankLoan(
       error: 'Solo la Banca o Administración pueden autorizar préstamos.',
     };
   }
+
+  const phaseErr = checkPausedOrWrongPhase(session, ctx, 'INVEST');
+  if (phaseErr) return phaseErr as ActionAck<Loan>;
 
   const loan = session.loans.find((l) => l.id === params.loanId);
   if (!loan || loan.status !== 'PENDING') {
@@ -3818,7 +3877,7 @@ export function closeCurrentRound(
   for (const offer of session.offers) {
     if (
       (offer.status === 'PENDING' || offer.status === 'COUNTERED') &&
-      offer.expiresAtRound <= roundId
+      (offer.expiresAtRound <= roundId || offer.roundCreated <= roundId)
     ) {
       if (offer.status === 'PENDING') {
         const buyer = session.teams[offer.buyerCompanyId];
@@ -3827,6 +3886,31 @@ export function closeCurrentRound(
       offer.status = 'EXPIRED';
       offer.version += 1;
       offer.updatedAt = createdAt;
+      const prodName = session.products[offer.tileIndex]?.name ?? `#${offer.tileIndex}`;
+      appendEvent(session, {
+        type: 'offer.expired',
+        title: `Oferta Expirada sin Respuesta — ${prodName}`,
+        detail: `La oferta de ${COMPANIES[offer.buyerCompanyId].name} a ${COMPANIES[offer.sellerCompanyId].name} por 25% de ${prodName} (${formatMC(offer.priceCents)}) expiró al cerrarse la ventana de inversión de la Ronda ${roundId}.`,
+        actorId: 'SYSTEM',
+        public: false,
+        payload: { offerId: offer.id, tileIndex: offer.tileIndex },
+        createdAt,
+      });
+    }
+  }
+
+  for (const loan of session.loans) {
+    if (loan.status === 'PENDING' && loan.roundRequested <= roundId) {
+      loan.status = 'EXPIRED';
+      loan.reason = 'Ventana de inversión cerrada sin respuesta de la Banca.';
+      loan.updatedAt = createdAt;
+      appendEvent(session, {
+        type: 'loan.expired',
+        title: `Solicitud de Préstamo Expirada — ${COMPANIES[loan.borrowerCompanyId].name}`,
+        detail: `La solicitud de préstamo de ${COMPANIES[loan.borrowerCompanyId].name} (${formatMC(loan.principalCents)}) expiró sin respuesta al cerrarse la ventana de inversión de la Ronda ${roundId}.`,
+        actorId: 'SYSTEM',
+        createdAt,
+      });
     }
   }
 

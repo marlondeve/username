@@ -109,7 +109,9 @@ export const BankPage: React.FC = () => {
 
   const loans = sessionView.bankLoans ?? [];
   const pendingLoans = loans.filter((l) => l.status === 'PENDING');
+  const expiredLoans = loans.filter((l) => l.status === 'EXPIRED');
   const activeLoans = loans.filter((l) => l.status === 'ACTIVE');
+  const canDecideLoans = connected && sessionView.phase === 'INVEST' && !sessionView.paused;
   const receivables = sessionView.bankReceivables ?? [];
   const openReceivables = receivables.filter((r) => r.status === 'OPEN');
   const serverUpgrades = sessionView.bankServerUpgrades ?? [];
@@ -243,9 +245,18 @@ export const BankPage: React.FC = () => {
         {/* Left 6 Cols: Pending Loans & Server Queues + Active Obligations */}
         <div className="col-span-12 lg:col-span-6 space-y-6">
           <section className="glass-card p-5">
-            <h2 className="font-display text-sm font-extrabold uppercase text-amber-400">
-              1. Cola de Solicitudes de Préstamo ({pendingLoans.length})
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-sm font-extrabold uppercase text-amber-400">
+                1. Cola de Solicitudes de Préstamo ({pendingLoans.length})
+              </h2>
+              <span className="rounded bg-slate-800/90 px-2 py-0.5 text-[10px] font-bold text-slate-300">
+                Máx 1/equipo/ronda •{' '}
+                {sessionView.phase === 'INVEST'
+                  ? 'Ventana INVEST abierta'
+                  : 'Expiran al cerrar INVEST'}
+                {expiredLoans.length > 0 ? ` • ${expiredLoans.length} expirada(s)` : ''}
+              </span>
+            </div>
             <div className="mt-3 space-y-2.5">
               {pendingLoans.length === 0 ? (
                 <div className="text-xs italic text-slate-500">
@@ -278,20 +289,25 @@ export const BankPage: React.FC = () => {
                           Plazo: {sessionView.rules.loanTermRounds} rondas • Efectivo actual equipo:{' '}
                           {formatMC(borrowerCash)}
                         </div>
+                        <div className="mt-1 text-[10px] text-amber-200/80">
+                          ⌛ Responder antes del cierre de la ventana INVEST (Ronda {ln.roundRequested}); de lo contrario expirará automáticamente.
+                        </div>
                       </div>
                         <div className="flex flex-wrap items-center gap-2">
                           <input
                             type="text"
                             data-testid={`bank-reject-reason-${ln.id}`}
+                            disabled={!canDecideLoans}
                             value={rejectReasons[ln.id] ?? ''}
                             onChange={(e) =>
                               setRejectReasons((prev) => ({ ...prev, [ln.id]: e.target.value }))
                             }
                             placeholder="Motivo si rechaza (opcional)"
-                            className="w-44 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-white placeholder:text-slate-500"
+                            className="w-44 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-white placeholder:text-slate-500 disabled:opacity-50"
                           />
                           <button
                             data-testid={`bank-approve-loan-${ln.id}`}
+                            disabled={!canDecideLoans}
                             onClick={() =>
                               emitAction('loan.decide', {
                                 loanId: ln.id,
@@ -305,6 +321,7 @@ export const BankPage: React.FC = () => {
                           </button>
                           <button
                             data-testid={`bank-reject-loan-${ln.id}`}
+                            disabled={!canDecideLoans}
                             onClick={() =>
                               emitAction('loan.decide', {
                                 loanId: ln.id,

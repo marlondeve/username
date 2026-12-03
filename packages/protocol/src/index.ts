@@ -1460,7 +1460,7 @@ export interface Loan {
   roundRequested: number;
   roundApproved: number | null;
   dueRound: number | null;
-  status: 'PENDING' | 'ACTIVE' | 'REJECTED' | 'REPAID' | 'DEFAULTED_TO_RECEIVABLE';
+  status: 'PENDING' | 'ACTIVE' | 'REJECTED' | 'EXPIRED' | 'REPAID' | 'DEFAULTED_TO_RECEIVABLE';
   reason?: string;
   createdAt: string;
   updatedAt: string;

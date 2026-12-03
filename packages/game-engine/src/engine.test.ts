@@ -409,21 +409,24 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
       { role: 'TEAM', actorId: 'AWS', requestId: 'buy_ec2' }
     );
 
-    for (let i = 0; i < 3; i++) {
+    const initialBuyers = ['OPENAI', 'TESLA', 'SPACEX'] as const;
+    for (let i = 0; i < initialBuyers.length; i++) {
+      const buyerCid = initialBuyers[i];
       const o = createShareOffer(
         session,
         {
-          buyerCompanyId: 'OPENAI',
+          buyerCompanyId: buyerCid,
           sellerCompanyId: 'AWS',
           tileIndex: 10,
           priceCents: toCents(50),
         },
-        { role: 'TEAM', actorId: 'OPENAI', requestId: `o_oai_${i}` }
+        { role: 'TEAM', actorId: buyerCid, requestId: `o_${buyerCid}_${i}` }
       );
+      expect(o.ok).toBe(true);
       respondToShareOffer(
         session,
         { offerId: o.data!.id, actorCompanyId: 'AWS', decision: 'ACCEPT' },
-        { role: 'TEAM', actorId: 'AWS', requestId: `a_oai_${i}` }
+        { role: 'TEAM', actorId: 'AWS', requestId: `a_${buyerCid}_${i}` }
       );
     }
 
@@ -465,12 +468,12 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
     const fifthBlock = createShareOffer(
       session,
       {
-        buyerCompanyId: 'STRIPE',
+        buyerCompanyId: 'BYD',
         sellerCompanyId: 'AWS',
         tileIndex: 10,
         priceCents: toCents(50),
       },
-      { role: 'TEAM', actorId: 'STRIPE', requestId: 'fifth' }
+      { role: 'TEAM', actorId: 'BYD', requestId: 'fifth' }
     );
     expect(fifthBlock.ok).toBe(false);
     expect(fifthBlock.code).toBe('SELLER_HAS_NO_BLOCKS');
@@ -1783,5 +1786,278 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
     expect(session.rules.maxRounds).toBe(18);
     expect(session.rules.rollPhaseSeconds).toBe(90);
     expect(session.rules.version).toBeGreaterThan(1);
+  });
+
+  it('32. Enforces 1 purchase offer & 1 loan request per enabled INVEST round, blocks concurrent pending requests, and expires unanswered ones when INVEST closes', () => {
+    const session = createGameSession({
+      rules: { enableInnovationDeck: false, maxRounds: 5 },
+    });
+
+    // Round 1 -> AWS lands on #10 (EC2 Cloud) and activates it
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'lim_r1' });
+    submitTeamRoll(session, 'AWS', {
+      role: 'TEAM',
+      actorId: 'AWS',
+      requestId: 'lim_roll_aws',
+      rng: () => [5, 5],
+    });
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'lim_settle_1',
+      rng: () => [1, 1],
+    });
+    openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'lim_inv_1' });
+    purchaseOwnProduct(
+      session,
+      { companyId: 'AWS', tileIndex: 10 },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'lim_buy_ec2' }
+    );
+
+    // --- OFFERS: 1 pending blocks 2nd, and 1 per round even after REJECT or ACCEPT ---
+    const oaiOffer1 = createShareOffer(
+      session,
+      { buyerCompanyId: 'OPENAI', sellerCompanyId: 'AWS', tileIndex: 10, priceCents: toCents(60) },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'lim_oai_o1' }
+    );
+    expect(oaiOffer1.ok).toBe(true);
+
+    // Cannot send 2nd offer while 1st is PENDING
+    const oaiOfferWhilePending = createShareOffer(
+      session,
+      { buyerCompanyId: 'OPENAI', sellerCompanyId: 'AWS', tileIndex: 10, priceCents: toCents(70) },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'lim_oai_o2_pend' }
+    );
+    expect(oaiOfferWhilePending.ok).toBe(false);
+    expect(oaiOfferWhilePending.code).toBe('OFFER_ALREADY_PENDING');
+
+    // Even after AWS rejects OPENAI's offer, OPENAI cannot send another offer until next INVEST round
+    const oaiReject = respondToShareOffer(
+      session,
+      { offerId: oaiOffer1.data!.id, actorCompanyId: 'AWS', decision: 'REJECT' },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'lim_oai_rej' }
+    );
+    expect(oaiReject.ok).toBe(true);
+    const oaiOfferAfterReject = createShareOffer(
+      session,
+      { buyerCompanyId: 'OPENAI', sellerCompanyId: 'AWS', tileIndex: 10, priceCents: toCents(80) },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'lim_oai_o3_after_rej' }
+    );
+    expect(oaiOfferAfterReject.ok).toBe(false);
+    expect(oaiOfferAfterReject.code).toBe('OFFER_ROUND_LIMIT_REACHED');
+
+    // Even after AWS accepts TESLA's offer, TESLA cannot send another offer in Round 1
+    const tslaOffer1 = createShareOffer(
+      session,
+      { buyerCompanyId: 'TESLA', sellerCompanyId: 'AWS', tileIndex: 10, priceCents: toCents(60) },
+      { role: 'TEAM', actorId: 'TESLA', requestId: 'lim_tsla_o1' }
+    );
+    expect(tslaOffer1.ok).toBe(true);
+    const tslaAccept = respondToShareOffer(
+      session,
+      { offerId: tslaOffer1.data!.id, actorCompanyId: 'AWS', decision: 'ACCEPT' },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'lim_tsla_acc' }
+    );
+    expect(tslaAccept.ok).toBe(true);
+    const tslaOfferAfterAccept = createShareOffer(
+      session,
+      { buyerCompanyId: 'TESLA', sellerCompanyId: 'AWS', tileIndex: 10, priceCents: toCents(65) },
+      { role: 'TEAM', actorId: 'TESLA', requestId: 'lim_tsla_o2_after_acc' }
+    );
+    expect(tslaOfferAfterAccept.ok).toBe(false);
+    expect(tslaOfferAfterAccept.code).toBe('OFFER_ROUND_LIMIT_REACHED');
+
+    // NVIDIA, SPACEX, and STRIPE ALL send simultaneous PENDING offers to the same receptor (AWS) — 1 per company!
+    const nvdaCashBefore = session.teams.NVIDIA.cashCents;
+    const nvdaOfferUnanswered = createShareOffer(
+      session,
+      {
+        buyerCompanyId: 'NVIDIA',
+        sellerCompanyId: 'AWS',
+        tileIndex: 10,
+        priceCents: toCents(90),
+        expiresAtRound: 5, // Even if a caller passes future round, engine enforces current INVEST window
+      },
+      { role: 'TEAM', actorId: 'NVIDIA', requestId: 'lim_nvda_unans' }
+    );
+    const spxOfferSimultaneous = createShareOffer(
+      session,
+      {
+        buyerCompanyId: 'SPACEX',
+        sellerCompanyId: 'AWS',
+        tileIndex: 10,
+        priceCents: toCents(95),
+      },
+      { role: 'TEAM', actorId: 'SPACEX', requestId: 'lim_spx_sim' }
+    );
+    const strpOfferSimultaneous = createShareOffer(
+      session,
+      {
+        buyerCompanyId: 'STRIPE',
+        sellerCompanyId: 'AWS',
+        tileIndex: 10,
+        priceCents: toCents(100),
+      },
+      { role: 'TEAM', actorId: 'STRIPE', requestId: 'lim_strp_sim' }
+    );
+    expect(nvdaOfferUnanswered.ok).toBe(true);
+    expect(spxOfferSimultaneous.ok).toBe(true);
+    expect(strpOfferSimultaneous.ok).toBe(true);
+    expect(session.teams.NVIDIA.reservedCashCents).toBe(toCents(90));
+
+    // Receptor (AWS) sees ALL 3 simultaneous pending offers (1 per sending company)
+    const awsIncomingPending = buildRoleSessionView(session, {
+      role: 'TEAM',
+      companyId: 'AWS',
+    }).teamOffers!.filter((o) => o.sellerCompanyId === 'AWS' && o.status === 'PENDING');
+    expect(awsIncomingPending.length).toBe(3);
+
+    // None of those companies can send a 2nd offer to AWS while already pending
+    const spxDuplicate = createShareOffer(
+      session,
+      {
+        buyerCompanyId: 'SPACEX',
+        sellerCompanyId: 'AWS',
+        tileIndex: 10,
+        priceCents: toCents(105),
+      },
+      { role: 'TEAM', actorId: 'SPACEX', requestId: 'lim_spx_dup' }
+    );
+    expect(spxDuplicate.ok).toBe(false);
+    expect(spxDuplicate.code).toBe('OFFER_ALREADY_PENDING');
+
+    // --- LOANS: 1 pending blocks 2nd, 1 per round even after APPROVE or REJECT, and unanswered expires on INVEST close ---
+    const oaiLoan1 = requestBankLoan(
+      session,
+      { companyId: 'OPENAI', principalCents: toCents(200) },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'lim_oai_ln1' }
+    );
+    expect(oaiLoan1.ok).toBe(true);
+
+    // Cannot submit 2nd loan while 1st is PENDING
+    const oaiLoanWhilePending = requestBankLoan(
+      session,
+      { companyId: 'OPENAI', principalCents: toCents(100) },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'lim_oai_ln2_pend' }
+    );
+    expect(oaiLoanWhilePending.ok).toBe(false);
+    expect(oaiLoanWhilePending.code).toBe('LOAN_ALREADY_PENDING');
+
+    // Even after Bank REJECTS OPENAI's loan, OPENAI must wait until next INVEST round
+    const oaiLoanRej = decideBankLoan(
+      session,
+      { loanId: oaiLoan1.data!.id, decision: 'REJECT', reason: 'Sin aval suficiente' },
+      { role: 'BANK', actorId: 'BANK', requestId: 'lim_oai_ln_rej' }
+    );
+    expect(oaiLoanRej.ok).toBe(true);
+    const oaiLoanAfterReject = requestBankLoan(
+      session,
+      { companyId: 'OPENAI', principalCents: toCents(150) },
+      { role: 'TEAM', actorId: 'OPENAI', requestId: 'lim_oai_ln3_after_rej' }
+    );
+    expect(oaiLoanAfterReject.ok).toBe(false);
+    expect(oaiLoanAfterReject.code).toBe('LOAN_ROUND_LIMIT_REACHED');
+
+    // Even after Bank APPROVES TESLA's loan, TESLA must wait until next INVEST round
+    const tslaLoan1 = requestBankLoan(
+      session,
+      { companyId: 'TESLA', principalCents: toCents(200) },
+      { role: 'TEAM', actorId: 'TESLA', requestId: 'lim_tsla_ln1' }
+    );
+    expect(tslaLoan1.ok).toBe(true);
+    expect(
+      decideBankLoan(
+        session,
+        { loanId: tslaLoan1.data!.id, decision: 'APPROVE' },
+        { role: 'BANK', actorId: 'BANK', requestId: 'lim_tsla_ln_app' }
+      ).ok
+    ).toBe(true);
+    const tslaLoanAfterApprove = requestBankLoan(
+      session,
+      { companyId: 'TESLA', principalCents: toCents(100) },
+      { role: 'TEAM', actorId: 'TESLA', requestId: 'lim_tsla_ln2_after_app' }
+    );
+    expect(tslaLoanAfterApprove.ok).toBe(false);
+    expect(tslaLoanAfterApprove.code).toBe('LOAN_ROUND_LIMIT_REACHED');
+
+    // NVIDIA submits a loan that Bank ignores until INVEST closes
+    const nvdaLoanUnanswered = requestBankLoan(
+      session,
+      { companyId: 'NVIDIA', principalCents: toCents(250) },
+      { role: 'TEAM', actorId: 'NVIDIA', requestId: 'lim_nvda_ln_unans' }
+    );
+    expect(nvdaLoanUnanswered.ok).toBe(true);
+
+    // Close Round 1 INVEST window -> unanswered offer & unanswered loan BOTH expire automatically!
+    const close1 = closeCurrentRound(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'lim_close_1',
+    });
+    expect(close1.ok).toBe(true);
+
+    const expiredOffer = session.offers.find((o) => o.id === nvdaOfferUnanswered.data!.id);
+    expect(expiredOffer?.status).toBe('EXPIRED');
+    expect(session.teams.NVIDIA.reservedCashCents).toBe(0);
+    expect(session.teams.NVIDIA.cashCents).toBe(nvdaCashBefore);
+
+    const expiredLoan = session.loans.find((l) => l.id === nvdaLoanUnanswered.data!.id);
+    expect(expiredLoan?.status).toBe('EXPIRED');
+
+    // Neither Bank nor AWS can respond after INVEST window closed
+    const lateLoanDecide = decideBankLoan(
+      session,
+      { loanId: nvdaLoanUnanswered.data!.id, decision: 'APPROVE' },
+      { role: 'BANK', actorId: 'BANK', requestId: 'lim_late_ln' }
+    );
+    expect(lateLoanDecide.ok).toBe(false);
+
+    const lateOfferRespond = respondToShareOffer(
+      session,
+      { offerId: nvdaOfferUnanswered.data!.id, actorCompanyId: 'AWS', decision: 'ACCEPT' },
+      { role: 'TEAM', actorId: 'AWS', requestId: 'lim_late_off' }
+    );
+    expect(lateOfferRespond.ok).toBe(false);
+
+    // Round 2 -> Open INVEST again -> OPENAI, TESLA & NVIDIA can all submit 1 fresh offer & 1 fresh loan!
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'lim_r2' });
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'lim_settle_2',
+      rng: () => [2, 2],
+    });
+    openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'lim_inv_2' });
+
+    expect(
+      createShareOffer(
+        session,
+        { buyerCompanyId: 'OPENAI', sellerCompanyId: 'AWS', tileIndex: 10, priceCents: toCents(75) },
+        { role: 'TEAM', actorId: 'OPENAI', requestId: 'lim_r2_oai_off' }
+      ).ok
+    ).toBe(true);
+    expect(
+      createShareOffer(
+        session,
+        { buyerCompanyId: 'NVIDIA', sellerCompanyId: 'AWS', tileIndex: 10, priceCents: toCents(85) },
+        { role: 'TEAM', actorId: 'NVIDIA', requestId: 'lim_r2_nvda_off' }
+      ).ok
+    ).toBe(true);
+    expect(
+      requestBankLoan(
+        session,
+        { companyId: 'OPENAI', principalCents: toCents(200) },
+        { role: 'TEAM', actorId: 'OPENAI', requestId: 'lim_r2_oai_ln' }
+      ).ok
+    ).toBe(true);
+    expect(
+      requestBankLoan(
+        session,
+        { companyId: 'NVIDIA', principalCents: toCents(200) },
+        { role: 'TEAM', actorId: 'NVIDIA', requestId: 'lim_r2_nvda_ln' }
+      ).ok
+    ).toBe(true);
+
+    verifySessionInvariants(session);
   });
 });
