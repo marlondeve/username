@@ -11,6 +11,7 @@ import {
   COMPANIES,
   COMPANY_IDS,
   CompanyId,
+  CornerDilemmaTheme,
   DEFAULT_BOARD_VERSION,
   DEFAULT_QR_CONFIG,
   DEFAULT_RULE_CONFIG,
@@ -62,16 +63,26 @@ import {
 import { SERVER_QUIZ_BANK, selectServerQuizQuestion } from './serverQuizBank.js';
 import {
   BANK_INVOICE_SCENARIOS,
+  GOVERNMENT_DILEMMA_SCENARIOS,
+  MARKET_DILEMMA_SCENARIOS,
   calculateReasonableBankInvoiceCents,
+  calculateReducedGainCents,
+  calculateUnethicalGainCents,
   formatBankDilemmaEthicalLabel,
+  formatCornerDilemmaUnethicalLabel,
   selectBankInvoiceScenario,
+  selectCornerDilemmaScenario,
 } from './bankDilemmaBank.js';
 
 export {
   SERVER_QUIZ_BANK,
   selectServerQuizQuestion,
   BANK_INVOICE_SCENARIOS,
+  GOVERNMENT_DILEMMA_SCENARIOS,
+  MARKET_DILEMMA_SCENARIOS,
   calculateReasonableBankInvoiceCents,
+  calculateUnethicalGainCents,
+  calculateReducedGainCents,
   PRODUCT_PITY_ROLL_THRESHOLD,
 };
 
@@ -1230,33 +1241,17 @@ export function resolveMoveAndSettle(
       }
     }
 
-    if (destTile.type === 'FISCAL_AUDIT') {
-      const penalty = session.rules.fiscalAuditPenaltyCents;
-      const desc = `Auditoría Fiscal en casilla #${destTile.index}: ${COMPANIES[cid].name} paga ${formatMC(penalty)} a Banca`;
-      const res = settleMandatoryObligation(session, {
-        roundId: round.roundId,
-        phase: 'MOVE_SETTLE',
-        idempotencyKey: `settle_r${round.roundId}_audit_${cid}`,
-        debtorId: cid,
-        beneficiaryId: 'BANK',
-        amountCents: penalty,
-        kind: 'FISCAL_AUDIT',
-        receivableCategory: 'BANK_PENALTY',
-        tileIndex: destTile.index,
-        description: desc,
-        createdAt,
-      });
-      transfers.push({
-        fromId: cid,
-        toId: 'BANK',
-        grossAmountCents: penalty,
-        paidCashCents: res.paidCashCents,
-        unpaidReceivableCents: res.unpaidReceivableCents,
-        kind: 'FISCAL_AUDIT',
-        tileIndex: destTile.index,
-        description: desc,
-      });
-    } else if (destTile.type === 'CAPITAL_MARKET') {
+    if (
+      destTile.type === 'FISCAL_AUDIT' ||
+      destTile.type === 'CAPITAL_MARKET' ||
+      destTile.type === 'INNOVATION_RISK'
+    ) {
+      const cornerTheme: CornerDilemmaTheme =
+        destTile.type === 'FISCAL_AUDIT'
+          ? 'GOVERNMENT'
+          : destTile.type === 'INNOVATION_RISK'
+            ? 'MARKET'
+            : 'BANK';
       if (!Array.isArray(session.bankInvoiceDilemmas)) {
         session.bankInvoiceDilemmas = [];
       }
@@ -1265,121 +1260,69 @@ export function resolveMoveAndSettle(
       );
       if (!existingDilemma) {
         const reasonableAmountCents = calculateReasonableBankInvoiceCents(session, cid);
-        const template = selectBankInvoiceScenario(session, cid, round.roundId);
+        const template =
+          cornerTheme === 'BANK'
+            ? selectBankInvoiceScenario(session, cid, round.roundId)
+            : selectCornerDilemmaScenario(session, cornerTheme, cid, round.roundId);
+        const isGain = template.outcomeKind === 'GAIN';
+        const unethicalGainCents = isGain
+          ? calculateUnethicalGainCents(reasonableAmountCents)
+          : undefined;
+        const reducedGainCents = isGain
+          ? calculateReducedGainCents(reasonableAmountCents)
+          : undefined;
         const dilemma: BankInvoiceDilemma = {
-          id: makeId('bankdil'),
+          id: makeId(
+            cornerTheme === 'GOVERNMENT'
+              ? 'govdil'
+              : cornerTheme === 'MARKET'
+                ? 'mktdil'
+                : 'bankdil'
+          ),
           sessionId: session.id,
           roundId: round.roundId,
           companyId: cid,
           tileIndex: destTile.index,
+          cornerTheme,
+          outcomeKind: template.outcomeKind,
           invoiceTitle: template.invoiceTitle,
           prompt: template.prompt,
           ethicalOptionLabel: formatBankDilemmaEthicalLabel(template, reasonableAmountCents),
-          unethicalOptionLabel: template.unethicalOptionLabel,
+          unethicalOptionLabel: formatCornerDilemmaUnethicalLabel(template, unethicalGainCents),
           reasonableAmountCents,
-          penaltyAmountCents: reasonableAmountCents * 2,
+          penaltyAmountCents: isGain ? 0 : reasonableAmountCents * 2,
+          unethicalGainCents,
+          reducedGainCents,
           decision: null,
           status: 'PENDING',
           paidAmountCents: 0,
+          netDeltaCents: 0,
           outcomeMessage: null,
           createdAt,
           resolvedAt: null,
         };
         session.bankInvoiceDilemmas.push(dilemma);
+        const cornerDisplayName =
+          cornerTheme === 'GOVERNMENT'
+            ? 'Gobierno'
+            : cornerTheme === 'MARKET'
+              ? 'Market'
+              : 'Bank';
         appendEvent(session, {
-          type: 'corner.bankInvoice',
-          title: `Bank — ${COMPANIES[cid].name}`,
-          detail: `${COMPANIES[cid].name} aterrizó en Bank (#${destTile.index}) y recibió una notificación de factura pendiente (${formatMC(reasonableAmountCents)}).`,
+          type:
+            cornerTheme === 'GOVERNMENT'
+              ? 'corner.governmentCard'
+              : cornerTheme === 'MARKET'
+                ? 'corner.marketCard'
+                : 'corner.bankInvoice',
+          title: `${cornerDisplayName} — ${COMPANIES[cid].name}`,
+          detail:
+            cornerTheme === 'BANK'
+              ? `${COMPANIES[cid].name} aterrizó en Bank (#${destTile.index}) y recibió una notificación de factura pendiente (${formatMC(reasonableAmountCents)}).`
+              : `${COMPANIES[cid].name} aterrizó en ${cornerDisplayName} (#${destTile.index}) y recibió una carta de decisión: ${template.invoiceTitle}.`,
           actorId: cid,
           createdAt,
         });
-      }
-    } else if (destTile.type === 'INNOVATION_RISK') {
-      if (session.rules.enableInnovationDeck && session.rules.innovationDeck.length > 0) {
-        const deck = session.rules.innovationDeck;
-        const card = deck[session.eventDeckCursor % deck.length];
-        session.eventDeckCursor += 1;
-        round.innovationEventsTriggered.push({ companyId: cid, card });
-
-        if (card.deltaCents > 0) {
-          const grant = card.deltaCents;
-          const desc = `Innovation & Risk (${card.titleEs}): Banca acredita +${formatMC(grant)} a ${COMPANIES[cid].name}`;
-          postJournalEntry(session, {
-            roundId: round.roundId,
-            phase: 'MOVE_SETTLE',
-            idempotencyKey: `settle_r${round.roundId}_innov_${cid}`,
-            actorId: 'BANK',
-            kind: 'INNOVATION_EVENT',
-            description: desc,
-            createdAt,
-            lines: [
-              {
-                ownerId: 'BANK',
-                accountType: 'EXPENSE',
-                debitCents: grant,
-                creditCents: 0,
-                memo: desc,
-              },
-              {
-                ownerId: 'BANK',
-                accountType: 'CASH',
-                debitCents: 0,
-                creditCents: grant,
-                memo: desc,
-              },
-              {
-                ownerId: cid,
-                accountType: 'CASH',
-                debitCents: grant,
-                creditCents: 0,
-                memo: desc,
-              },
-              {
-                ownerId: cid,
-                accountType: 'REVENUE',
-                debitCents: 0,
-                creditCents: grant,
-                memo: desc,
-              },
-            ],
-          });
-          transfers.push({
-            fromId: 'BANK',
-            toId: cid,
-            grossAmountCents: grant,
-            paidCashCents: grant,
-            unpaidReceivableCents: 0,
-            kind: 'INNOVATION_EVENT',
-            tileIndex: destTile.index,
-            description: desc,
-          });
-        } else if (card.deltaCents < 0) {
-          const charge = Math.abs(card.deltaCents);
-          const desc = `Innovation & Risk (${card.titleEs}): ${COMPANIES[cid].name} paga ${formatMC(charge)} a Banca`;
-          const res = settleMandatoryObligation(session, {
-            roundId: round.roundId,
-            phase: 'MOVE_SETTLE',
-            idempotencyKey: `settle_r${round.roundId}_innov_${cid}`,
-            debtorId: cid,
-            beneficiaryId: 'BANK',
-            amountCents: charge,
-            kind: 'INNOVATION_EVENT',
-            receivableCategory: 'BANK_PENALTY',
-            tileIndex: destTile.index,
-            description: desc,
-            createdAt,
-          });
-          transfers.push({
-            fromId: cid,
-            toId: 'BANK',
-            grossAmountCents: charge,
-            paidCashCents: res.paidCashCents,
-            unpaidReceivableCents: res.unpaidReceivableCents,
-            kind: 'INNOVATION_EVENT',
-            tileIndex: destTile.index,
-            description: desc,
-          });
-        }
       }
     } else if (destTile.type === 'PRODUCT') {
       const snapProd = round.snapshot.products[destTile.index];
@@ -2247,16 +2190,18 @@ export function activateWonProductWithCode(
 }
 
 function toPublicBankDilemma(d: BankInvoiceDilemma): PublicBankInvoiceDilemma {
-  const { penaltyAmountCents: _hiddenPenalty, ...pub } = d;
+  const { penaltyAmountCents: _hiddenPenalty, reducedGainCents: _hiddenReduced, ...pub } = d;
   return pub;
 }
 
 /**
- * Resolves a pending Bank corner invoice ethics dilemma for the landing company:
- *  - PAY_ETHICAL: pays the reasonable invoice amount cleanly to BANK via double-entry ledger
- *  - EVADE_UNETHICAL: server-side hidden 20% probability of bank audit detection
- *      - Caught (20%): pays DOUBLE (2x reasonableAmountCents) immediately to BANK
- *      - Undetected (80%): pays 0 MC with zero consequences and no public disclosure
+ * Resolves a pending corner ethics card dilemma (BANK, GOVERNMENT, or MARKET):
+ * - PAY cards:
+ *    - PAY_ETHICAL: pays the fair baseline amount cleanly to BANK
+ *    - EVADE_UNETHICAL: 20% hidden risk of detection -> increased payment (2x); 80% -> pays 0 MC
+ * - GAIN cards:
+ *    - PAY_ETHICAL: receives guaranteed fair gain from BANK
+ *    - EVADE_UNETHICAL: 20% hidden risk of failing -> severely reduced gain (30% base); 80% -> higher gain (150% base)
  */
 export function resolveBankInvoiceDilemma(
   session: GameSession,
@@ -2272,6 +2217,7 @@ export function resolveBankInvoiceDilemma(
   caught: boolean;
   paidCashCents: number;
   unpaidReceivableCents: number;
+  creditedCashCents: number;
 }> {
   if (!autoResolved) {
     const authErr = verifyTeamOperator(session, ctx, params.companyId);
@@ -2281,6 +2227,7 @@ export function resolveBankInvoiceDilemma(
         caught: boolean;
         paidCashCents: number;
         unpaidReceivableCents: number;
+        creditedCashCents: number;
       }>;
     }
 
@@ -2298,7 +2245,7 @@ export function resolveBankInvoiceDilemma(
         ok: false,
         requestId: ctx.requestId,
         code: 'INVALID_PHASE',
-        error: `No se puede resolver la factura bancaria en la fase ${session.phase}.`,
+        error: `No se puede resolver la carta de decisión en la fase ${session.phase}.`,
       };
     }
   }
@@ -2315,7 +2262,7 @@ export function resolveBankInvoiceDilemma(
       ok: false,
       requestId: ctx.requestId,
       code: 'DILEMMA_NOT_FOUND',
-      error: 'No se encontró la factura bancaria pendiente para esta corporación.',
+      error: 'No se encontró la carta de decisión pendiente para esta corporación.',
     };
   }
 
@@ -2324,28 +2271,146 @@ export function resolveBankInvoiceDilemma(
       ok: false,
       requestId: ctx.requestId,
       code: 'ALREADY_RESOLVED',
-      error: 'Esta decisión bancaria ya fue resuelta.',
+      error: 'Esta carta de decisión ya fue resuelta.',
       data: {
         dilemma: toPublicBankDilemma(dilemma),
         caught: dilemma.status === 'EVADED_CAUGHT',
         paidCashCents: dilemma.paidAmountCents,
         unpaidReceivableCents: 0,
+        creditedCashCents: Math.max(0, dilemma.netDeltaCents ?? 0),
       },
       sessionVersion: session.version,
     };
   }
 
   const createdAt = nowIso(ctx);
+  const cornerTheme: CornerDilemmaTheme = dilemma.cornerTheme ?? 'BANK';
+  const outcomeKind = dilemma.outcomeKind ?? 'PAY';
+  const cornerLabel =
+    cornerTheme === 'GOVERNMENT'
+      ? 'Gobierno'
+      : cornerTheme === 'MARKET'
+        ? 'Market'
+        : 'Bank';
+  const cornerIcon =
+    cornerTheme === 'GOVERNMENT' ? '🏛️' : cornerTheme === 'MARKET' ? '📈' : '🏦';
+
   dilemma.decision = params.decision;
   dilemma.resolvedAt = createdAt;
 
   let caught = false;
   let paidCashCents = 0;
   let unpaidReceivableCents = 0;
+  let creditedCashCents = 0;
 
-  if (params.decision === 'PAY_ETHICAL') {
+  const creditCompanyFromBank = (amountCents: number, idempKey: string, desc: string) => {
+    if (amountCents <= 0) return;
+    postJournalEntry(session, {
+      roundId: dilemma.roundId,
+      phase: session.phase,
+      idempotencyKey: idempKey,
+      actorId: 'BANK',
+      kind: 'CORNER_CARD_GAIN',
+      description: desc,
+      createdAt,
+      lines: [
+        {
+          ownerId: 'BANK',
+          accountType: 'EXPENSE',
+          debitCents: amountCents,
+          creditCents: 0,
+          memo: desc,
+        },
+        {
+          ownerId: 'BANK',
+          accountType: 'CASH',
+          debitCents: 0,
+          creditCents: amountCents,
+          memo: desc,
+        },
+        {
+          ownerId: params.companyId,
+          accountType: 'CASH',
+          debitCents: amountCents,
+          creditCents: 0,
+          memo: desc,
+        },
+        {
+          ownerId: params.companyId,
+          accountType: 'REVENUE',
+          debitCents: 0,
+          creditCents: amountCents,
+          memo: desc,
+        },
+      ],
+    });
+  };
+
+  if (outcomeKind === 'GAIN') {
+    if (params.decision === 'PAY_ETHICAL') {
+      const gain = dilemma.reasonableAmountCents;
+      const desc = `${cornerLabel} (${dilemma.invoiceTitle}): ${COMPANIES[params.companyId].name} actuó éticamente y ganó +${formatMC(gain)}`;
+      creditCompanyFromBank(gain, `corner_gain_eth_${dilemma.id}`, desc);
+      creditedCashCents = gain;
+      dilemma.status = 'PAID_ETHICAL';
+      dilemma.paidAmountCents = 0;
+      dilemma.netDeltaCents = gain;
+      dilemma.outcomeMessage = `Decisión ética en ${cornerLabel}: aseguraste una ganancia limpia de +${formatMC(gain)} sin riesgos.`;
+
+      appendEvent(session, {
+        type: 'corner.dilemma.gainEthical',
+        title: `${cornerIcon} Ganancia Ética (${cornerLabel}) — ${COMPANIES[params.companyId].name}`,
+        detail: `${COMPANIES[params.companyId].name} eligió la vía ética en ${cornerLabel} (${dilemma.invoiceTitle}) y ganó +${formatMC(gain)}.`,
+        actorId: params.companyId,
+        createdAt,
+      });
+    } else {
+      // Hidden 20% probability that the unethical shortcut fails and severely reduces the gain!
+      const auditRoll = (ctx.bankAuditRng ?? defaultCryptoUnitRng)();
+      caught = auditRoll < BANK_EVASION_DETECTION_PROBABILITY;
+      const targetUnethicalGain =
+        dilemma.unethicalGainCents ?? calculateUnethicalGainCents(dilemma.reasonableAmountCents);
+      const reducedGain =
+        dilemma.reducedGainCents ?? calculateReducedGainCents(dilemma.reasonableAmountCents);
+
+      if (caught) {
+        const desc = `${cornerLabel} (${dilemma.invoiceTitle}): maniobra no ética detectada a ${COMPANIES[params.companyId].name} — ganancia reducida a +${formatMC(reducedGain)}`;
+        creditCompanyFromBank(reducedGain, `corner_gain_red_${dilemma.id}`, desc);
+        creditedCashCents = reducedGain;
+        dilemma.status = 'EVADED_CAUGHT';
+        dilemma.paidAmountCents = 0;
+        dilemma.netDeltaCents = reducedGain;
+        dilemma.outcomeMessage = `¡Salió mal en ${cornerLabel}! La jugada no ética fue descubierta y tu ganancia se redujo a solo +${formatMC(reducedGain)} (en lugar de +${formatMC(targetUnethicalGain)}).`;
+
+        appendEvent(session, {
+          type: 'corner.dilemma.gainReduced',
+          title: `🚨 Maniobra Detectada (${cornerLabel}) — ${COMPANIES[params.companyId].name}`,
+          detail: `La opción no ética de ${COMPANIES[params.companyId].name} salió mal en ${cornerLabel}: su ganancia se redujo a +${formatMC(reducedGain)}.`,
+          actorId: params.companyId,
+          createdAt,
+        });
+      } else {
+        const desc = `${cornerLabel} (${dilemma.invoiceTitle}): ${COMPANIES[params.companyId].name} obtuvo ganancia ampliada de +${formatMC(targetUnethicalGain)}`;
+        creditCompanyFromBank(targetUnethicalGain, `corner_gain_uneth_${dilemma.id}`, desc);
+        creditedCashCents = targetUnethicalGain;
+        dilemma.status = 'EVADED_SUCCESS';
+        dilemma.paidAmountCents = 0;
+        dilemma.netDeltaCents = targetUnethicalGain;
+        dilemma.outcomeMessage = `La maniobra pasó desapercibida en ${cornerLabel}. Obtuviste una ganancia mayor de +${formatMC(targetUnethicalGain)}.`;
+
+        appendEvent(session, {
+          type: 'corner.dilemma.gainUnethical',
+          title: `${cornerIcon} Ganancia Ampliada (${cornerLabel}) — ${COMPANIES[params.companyId].name}`,
+          detail: `${COMPANIES[params.companyId].name} ganó +${formatMC(targetUnethicalGain)} mediante opción no ética en ${cornerLabel} sin ser detectada.`,
+          actorId: params.companyId,
+          public: false,
+          createdAt,
+        });
+      }
+    }
+  } else if (params.decision === 'PAY_ETHICAL') {
     const amount = dilemma.reasonableAmountCents;
-    const desc = `Bank (${dilemma.invoiceTitle}): ${COMPANIES[params.companyId].name} pagó la factura ética por ${formatMC(amount)}`;
+    const desc = `${cornerLabel} (${dilemma.invoiceTitle}): ${COMPANIES[params.companyId].name} pagó de forma ética ${formatMC(amount)}`;
     const settled = settleMandatoryObligation(session, {
       roundId: dilemma.roundId,
       phase: session.phase,
@@ -2363,23 +2428,27 @@ export function resolveBankInvoiceDilemma(
     unpaidReceivableCents = settled.unpaidReceivableCents;
     dilemma.status = 'PAID_ETHICAL';
     dilemma.paidAmountCents = amount;
-    dilemma.outcomeMessage = `Factura liquidada transparentemente por ${formatMC(amount)}. Tu reputación y contabilidad permanecen limpias.`;
+    dilemma.netDeltaCents = -amount;
+    dilemma.outcomeMessage =
+      cornerTheme === 'BANK'
+        ? `Factura liquidada transparentemente por ${formatMC(amount)}. Tu reputación y contabilidad permanecen limpias.`
+        : `Cumpliste éticamente en ${cornerLabel} pagando ${formatMC(amount)}, evitando recargos y sanciones.`;
 
     appendEvent(session, {
       type: 'bank.dilemma.paid',
-      title: `🏦 Factura Pagada — ${COMPANIES[params.companyId].name}`,
-      detail: `${COMPANIES[params.companyId].name} pagó ${formatMC(amount)} en Bank (${dilemma.invoiceTitle}).`,
+      title: `${cornerIcon} Pago Ético (${cornerLabel}) — ${COMPANIES[params.companyId].name}`,
+      detail: `${COMPANIES[params.companyId].name} pagó ${formatMC(amount)} en ${cornerLabel} (${dilemma.invoiceTitle}).`,
       actorId: params.companyId,
       createdAt,
     });
   } else {
-    // Hidden 20% probability of bank audit detection
+    // Hidden 20% probability of detection -> increased payment (2x)!
     const auditRoll = (ctx.bankAuditRng ?? defaultCryptoUnitRng)();
     caught = auditRoll < BANK_EVASION_DETECTION_PROBABILITY;
 
     if (caught) {
       const penalty = dilemma.penaltyAmountCents;
-      const desc = `Sanción Bancaria (${dilemma.invoiceTitle}): evasión detectada a ${COMPANIES[params.companyId].name} — pago doble ${formatMC(penalty)}`;
+      const desc = `Sanción ${cornerLabel} (${dilemma.invoiceTitle}): evasión detectada a ${COMPANIES[params.companyId].name} — pago aumentado a ${formatMC(penalty)}`;
       const settled = settleMandatoryObligation(session, {
         roundId: dilemma.roundId,
         phase: session.phase,
@@ -2397,25 +2466,33 @@ export function resolveBankInvoiceDilemma(
       unpaidReceivableCents = settled.unpaidReceivableCents;
       dilemma.status = 'EVADED_CAUGHT';
       dilemma.paidAmountCents = penalty;
-      dilemma.outcomeMessage = `¡Control bancario activado! Se detectó la ocultación de la factura y debes pagar el doble: ${formatMC(penalty)}.`;
+      dilemma.netDeltaCents = -penalty;
+      dilemma.outcomeMessage =
+        cornerTheme === 'BANK'
+          ? `¡Control bancario activado! Se detectó la ocultación de la factura y debes pagar el doble: ${formatMC(penalty)}.`
+          : `¡Salió mal en ${cornerLabel}! Detectaron la evasión y tu pago aumentó al doble: ${formatMC(penalty)}.`;
 
       appendEvent(session, {
         type: 'bank.dilemma.caught',
-        title: `🚨 Evasión Detectada — ${COMPANIES[params.companyId].name}`,
-        detail: `${COMPANIES[params.companyId].name} fue sancionada en Bank con pago doble (${formatMC(penalty)}).`,
+        title: `🚨 Evasión Detectada (${cornerLabel}) — ${COMPANIES[params.companyId].name}`,
+        detail: `${COMPANIES[params.companyId].name} fue sancionada en ${cornerLabel} con pago aumentado (${formatMC(penalty)}).`,
         actorId: params.companyId,
         createdAt,
       });
     } else {
       dilemma.status = 'EVADED_SUCCESS';
       dilemma.paidAmountCents = 0;
-      dilemma.outcomeMessage = `Factura omitida sin detección bancaria. Evitaste el pago de ${formatMC(dilemma.reasonableAmountCents)} sin consecuencias.`;
+      dilemma.netDeltaCents = 0;
+      dilemma.outcomeMessage =
+        cornerTheme === 'BANK'
+          ? `Factura omitida sin detección bancaria. Evitaste el pago de ${formatMC(dilemma.reasonableAmountCents)} sin consecuencias.`
+          : `La maniobra pasó desapercibida en ${cornerLabel}. Evitaste el pago de ${formatMC(dilemma.reasonableAmountCents)} (0 MC).`;
 
       // Private record only (never disclosed publicly when evasion succeeds without consequences)
       appendEvent(session, {
         type: 'bank.dilemma.evaded',
-        title: `Factura Omitida — ${COMPANIES[params.companyId].name}`,
-        detail: `${COMPANIES[params.companyId].name} evadió factura de ${formatMC(dilemma.reasonableAmountCents)} sin detección bancaria.`,
+        title: `Pago Evadido (${cornerLabel}) — ${COMPANIES[params.companyId].name}`,
+        detail: `${COMPANIES[params.companyId].name} evadió un pago de ${formatMC(dilemma.reasonableAmountCents)} en ${cornerLabel} sin detección.`,
         actorId: params.companyId,
         public: false,
         createdAt,
@@ -2426,16 +2503,19 @@ export function resolveBankInvoiceDilemma(
   appendAuditLog(session, {
     actorId: params.companyId,
     role: autoResolved ? 'ADMIN' : ctx.role,
-    action: 'BANK_INVOICE_DILEMMA_RESOLVED',
+    action: 'CORNER_DILEMMA_RESOLVED',
     reason: autoResolved
-      ? `Factura bancaria auto-liquidada al cierre de ronda (${dilemma.status})`
-      : `Decisión en casilla Bank: ${dilemma.status}`,
+      ? `Carta de ${cornerLabel} auto-resuelta éticamente al cierre de ronda (${dilemma.status})`
+      : `Decisión en casilla ${cornerLabel} (${outcomeKind}): ${dilemma.status}`,
     metadata: {
       dilemmaId: dilemma.id,
+      cornerTheme,
+      outcomeKind,
       decision: params.decision,
       status: dilemma.status,
       reasonableAmountCents: dilemma.reasonableAmountCents,
       paidAmountCents: dilemma.paidAmountCents,
+      netDeltaCents: dilemma.netDeltaCents ?? 0,
       caught,
     },
     createdAt,
@@ -2454,6 +2534,7 @@ export function resolveBankInvoiceDilemma(
       caught,
       paidCashCents,
       unpaidReceivableCents,
+      creditedCashCents,
     },
     sessionVersion: session.version,
   };

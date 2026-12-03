@@ -79,10 +79,10 @@ export const ZoomedMobileBoard: React.FC<ZoomedMobileBoardProps> = ({
         tile.type === 'START'
           ? `+${formatMC(view.rules.lapBonusCents, false)} MC`
           : tile.type === 'FISCAL_AUDIT'
-            ? `-${formatMC(view.rules.fiscalAuditPenaltyCents, false)} MC`
+            ? 'CARTA'
             : tile.type === 'CAPITAL_MARKET'
               ? 'FACTURA'
-              : 'EVENTO';
+              : 'CARTA';
 
       return (
         <div
@@ -112,10 +112,10 @@ export const ZoomedMobileBoard: React.FC<ZoomedMobileBoardProps> = ({
               {tile.type === 'START'
                 ? 'START'
                 : tile.type === 'FISCAL_AUDIT'
-                  ? 'AUDIT'
+                  ? 'GOBIERNO'
                   : tile.type === 'CAPITAL_MARKET'
                     ? 'BANK'
-                    : 'RISK'}
+                    : 'MARKET'}
             </div>
             <div
               style={{ color: accent }}

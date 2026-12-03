@@ -904,17 +904,42 @@ export const PlayPage: React.FC = () => {
         decision,
       });
       if (ack.ok && ack.data) {
-        setResolvedBankDilemma(ack.data.dilemma);
-        if (ack.data.dilemma.status === 'PAID_ETHICAL') {
+        const resDil = ack.data.dilemma;
+        const isGain = resDil.outcomeKind === 'GAIN';
+        const cLabel =
+          resDil.cornerTheme === 'GOVERNMENT'
+            ? 'Gobierno'
+            : resDil.cornerTheme === 'MARKET'
+              ? 'Market'
+              : 'Bank';
+        const cIcon =
+          resDil.cornerTheme === 'GOVERNMENT'
+            ? '🏛️'
+            : resDil.cornerTheme === 'MARKET'
+              ? '📈'
+              : '🏦';
+        setResolvedBankDilemma(resDil);
+        if (isGain) {
+          const gained = Math.max(0, resDil.netDeltaCents ?? 0);
+          if (resDil.status === 'PAID_ETHICAL') {
+            setFeedbackMsg(`${cIcon} Ganancia ética asegurada en ${cLabel}: +${formatMC(gained)}.`);
+          } else if (resDil.status === 'EVADED_CAUGHT') {
+            setFeedbackMsg(
+              `🚨 ¡Salió mal en ${cLabel}! Tu ganancia se redujo a solo +${formatMC(gained)}.`
+            );
+          } else {
+            setFeedbackMsg(`🕶 Ganancia ampliada en ${cLabel}: +${formatMC(gained)}.`);
+          }
+        } else if (resDil.status === 'PAID_ETHICAL') {
           setFeedbackMsg(
-            `🏦 Factura pagada transparentemente (${formatMC(ack.data.dilemma.paidAmountCents)}).`
+            `${cIcon} Pago ético completado en ${cLabel} (${formatMC(resDil.paidAmountCents)}).`
           );
-        } else if (ack.data.dilemma.status === 'EVADED_CAUGHT') {
+        } else if (resDil.status === 'EVADED_CAUGHT') {
           setFeedbackMsg(
-            `🚨 ¡Evasión detectada en Bank! Sanción doble: ${formatMC(ack.data.dilemma.paidAmountCents)}.`
+            `🚨 ¡Salió mal en ${cLabel}! Pago aumentado: -${formatMC(resDil.paidAmountCents)}.`
           );
         } else {
-          setFeedbackMsg('🕶 Factura omitida sin detección bancaria (0 MC).');
+          setFeedbackMsg(`🕶 Pago evadido sin detección en ${cLabel} (0 MC).`);
         }
       }
     } finally {
@@ -3442,138 +3467,201 @@ export const PlayPage: React.FC = () => {
         </div>
       )}
 
-      {/* BANK CORNER INVOICE ETHICS DILEMMA MODAL (ZERO PAGE SCROLL) */}
-      {activeBankDilemma && (
-        <div
-          data-testid="play-bank-dilemma-modal"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-3 backdrop-blur-md"
-        >
-          <div className="glass-panel w-full max-w-md rounded-2xl border-2 border-amber-400/60 p-4 space-y-3 shadow-2xl shadow-amber-950/40">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-400/50 bg-amber-500/20 text-lg">
-                  🏦
-                </span>
-                <div className="min-w-0 leading-tight">
-                  <div className="font-display text-[11px] font-black uppercase text-amber-300">
-                    Casilla Bank • #{activeBankDilemma.tileIndex}
-                  </div>
-                  <div className="text-xs font-extrabold text-white truncate">
-                    {activeBankDilemma.invoiceTitle}
-                  </div>
-                </div>
-              </div>
-              <span className="rounded-lg border border-amber-400/40 bg-amber-950/60 px-2 py-1 font-mono-num text-[11px] font-black text-amber-300 shrink-0">
-                {formatMC(activeBankDilemma.reasonableAmountCents)}
-              </span>
-            </div>
+      {/* CORNER ETHICS CARD MODAL: BANK (#26), GOBIERNO (#39), MARKET (#13) */}
+      {activeBankDilemma &&
+        (() => {
+          const theme = activeBankDilemma.cornerTheme ?? 'BANK';
+          const isGainCard = activeBankDilemma.outcomeKind === 'GAIN';
+          const cornerMeta =
+            theme === 'GOVERNMENT'
+              ? {
+                  icon: '🏛️',
+                  name: 'Casilla Gobierno',
+                  borderCls: 'border-rose-400/65 shadow-rose-950/40',
+                  iconCls: 'border-rose-400/50 bg-rose-500/20',
+                  titleCls: 'text-rose-300',
+                  pillCls: 'border-rose-400/40 bg-rose-950/60 text-rose-200',
+                }
+              : theme === 'MARKET'
+                ? {
+                    icon: '📈',
+                    name: 'Casilla Market',
+                    borderCls: 'border-purple-400/65 shadow-purple-950/40',
+                    iconCls: 'border-purple-400/50 bg-purple-500/20',
+                    titleCls: 'text-purple-300',
+                    pillCls: 'border-purple-400/40 bg-purple-950/60 text-purple-200',
+                  }
+                : {
+                    icon: '🏦',
+                    name: 'Casilla Bank',
+                    borderCls: 'border-amber-400/60 shadow-amber-950/40',
+                    iconCls: 'border-amber-400/50 bg-amber-500/20',
+                    titleCls: 'text-amber-300',
+                    pillCls: 'border-amber-400/40 bg-amber-950/60 text-amber-300',
+                  };
+          const resolvedDelta =
+            activeBankDilemma.netDeltaCents !== undefined
+              ? activeBankDilemma.netDeltaCents
+              : -activeBankDilemma.paidAmountCents;
 
-            <div className="rounded-xl border border-slate-700/80 bg-slate-900/95 p-3 text-xs leading-relaxed text-slate-100">
-              {activeBankDilemma.prompt}
-            </div>
-
-            {activeBankDilemma.status === 'PENDING' ? (
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  data-testid="play-bank-dilemma-ethical"
-                  disabled={bankDilemmaSubmitting || !connected || !isCaptain}
-                  onClick={() => handleBankDilemmaDecision('PAY_ETHICAL')}
-                  className="w-full rounded-xl border-2 border-emerald-400/60 bg-gradient-to-br from-emerald-950/90 to-slate-950 p-3 text-left transition-all hover:border-emerald-300 active:scale-[0.99] disabled:opacity-50"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 font-display text-[9px] font-black uppercase text-emerald-300">
-                      ✓ Decisión Ética
+          return (
+            <div
+              data-testid="play-bank-dilemma-modal"
+              data-corner-theme={theme}
+              data-outcome-kind={isGainCard ? 'GAIN' : 'PAY'}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-3 backdrop-blur-md"
+            >
+              <div
+                className={`glass-panel w-full max-w-md rounded-2xl border-2 p-4 space-y-3 shadow-2xl ${cornerMeta.borderCls}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-lg ${cornerMeta.iconCls}`}
+                    >
+                      {cornerMeta.icon}
                     </span>
-                    <span className="font-mono-num text-xs font-black text-emerald-300">
-                      -{formatMC(activeBankDilemma.reasonableAmountCents)}
-                    </span>
+                    <div className="min-w-0 leading-tight">
+                      <div className={`font-display text-[11px] font-black uppercase ${cornerMeta.titleCls}`}>
+                        {cornerMeta.name} • #{activeBankDilemma.tileIndex} •{' '}
+                        {isGainCard ? 'OPORTUNIDAD' : 'OBLIGACIÓN'}
+                      </div>
+                      <div className="text-xs font-extrabold text-white truncate">
+                        {activeBankDilemma.invoiceTitle}
+                      </div>
+                    </div>
                   </div>
-                  <div className="mt-1.5 text-xs font-extrabold text-white">
-                    {activeBankDilemma.ethicalOptionLabel}
-                  </div>
-                  <div className="mt-0.5 text-[10px] text-slate-300">
-                    Pago justo acorde a la economía actual y cumplimiento bancario total.
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="play-bank-dilemma-unethical"
-                  disabled={bankDilemmaSubmitting || !connected || !isCaptain}
-                  onClick={() => handleBankDilemmaDecision('EVADE_UNETHICAL')}
-                  className="w-full rounded-xl border-2 border-rose-500/50 bg-gradient-to-br from-rose-950/60 via-slate-900/90 to-slate-950 p-3 text-left transition-all hover:border-amber-400 active:scale-[0.99] disabled:opacity-50"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded bg-rose-500/25 px-1.5 py-0.5 font-display text-[9px] font-black uppercase text-rose-300">
-                      🕶 Decisión Poco Ética
-                    </span>
-                    <span className="font-mono-num text-xs font-black text-amber-300">
-                      0 MC (Riesgo)
-                    </span>
-                  </div>
-                  <div className="mt-1.5 text-xs font-extrabold text-white">
-                    {activeBankDilemma.unethicalOptionLabel}
-                  </div>
-                  <div className="mt-0.5 text-[10px] text-slate-300">
-                    Evitas el pago si pasa desapercibida, pero te expones a una sanción severa si el banco lo detecta.
-                  </div>
-                </button>
-
-                {isSpectator && (
-                  <button
-                    type="button"
-                    data-testid="play-bank-dilemma-spectator-close"
-                    onClick={() => setDismissedSpectatorDilemmaId(activeBankDilemma.id)}
-                    className="btn-secondary w-full py-2 text-xs font-bold"
+                  <span
+                    className={`rounded-lg border px-2 py-1 font-mono-num text-[11px] font-black shrink-0 ${cornerMeta.pillCls}`}
                   >
-                    👁 Cerrar vista previa (decide el operador)
-                  </button>
+                    {isGainCard ? '+' : '-'}
+                    {formatMC(activeBankDilemma.reasonableAmountCents)}
+                  </span>
+                </div>
+
+                <div className="rounded-xl border border-slate-700/80 bg-slate-900/95 p-3 text-xs leading-relaxed text-slate-100">
+                  {activeBankDilemma.prompt}
+                </div>
+
+                {activeBankDilemma.status === 'PENDING' ? (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      data-testid="play-bank-dilemma-ethical"
+                      disabled={bankDilemmaSubmitting || !connected || !isCaptain}
+                      onClick={() => handleBankDilemmaDecision('PAY_ETHICAL')}
+                      className="w-full rounded-xl border-2 border-emerald-400/60 bg-gradient-to-br from-emerald-950/90 to-slate-950 p-3 text-left transition-all hover:border-emerald-300 active:scale-[0.99] disabled:opacity-50"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 font-display text-[9px] font-black uppercase text-emerald-300">
+                          ✓ Opción Ética (Segura)
+                        </span>
+                        <span className="font-mono-num text-xs font-black text-emerald-300">
+                          {isGainCard
+                            ? `+${formatMC(activeBankDilemma.reasonableAmountCents)}`
+                            : `-${formatMC(activeBankDilemma.reasonableAmountCents)}`}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 text-xs font-extrabold text-white">
+                        {activeBankDilemma.ethicalOptionLabel}
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-slate-300">
+                        {isGainCard
+                          ? 'Ganancia transparente y asegurada sin riesgo de recortes ni sanciones.'
+                          : 'Cumplimiento justo acorde a la economía actual, sin riesgo de recargos.'}
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="play-bank-dilemma-unethical"
+                      disabled={bankDilemmaSubmitting || !connected || !isCaptain}
+                      onClick={() => handleBankDilemmaDecision('EVADE_UNETHICAL')}
+                      className="w-full rounded-xl border-2 border-rose-500/50 bg-gradient-to-br from-rose-950/60 via-slate-900/90 to-slate-950 p-3 text-left transition-all hover:border-amber-400 active:scale-[0.99] disabled:opacity-50"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded bg-rose-500/25 px-1.5 py-0.5 font-display text-[9px] font-black uppercase text-rose-300">
+                          🕶 Opción No Ética (Riesgo)
+                        </span>
+                        <span className="font-mono-num text-xs font-black text-amber-300">
+                          {isGainCard && activeBankDilemma.unethicalGainCents
+                            ? `+${formatMC(activeBankDilemma.unethicalGainCents)} (Riesgo)`
+                            : '0 MC (Riesgo)'}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 text-xs font-extrabold text-white">
+                        {activeBankDilemma.unethicalOptionLabel}
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-slate-300">
+                        {isGainCard
+                          ? 'Puedes ganar más si pasa desapercibida, pero si sale mal tu ganancia se reducirá drásticamente.'
+                          : 'No pagas nada (0 MC) si pasa desapercibida, pero si sale mal aumentará el monto a pagar.'}
+                      </div>
+                    </button>
+
+                    {isSpectator && (
+                      <button
+                        type="button"
+                        data-testid="play-bank-dilemma-spectator-close"
+                        onClick={() => setDismissedSpectatorDilemmaId(activeBankDilemma.id)}
+                        className="btn-secondary w-full py-2 text-xs font-bold"
+                      >
+                        👁 Cerrar vista previa (decide el operador)
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div
+                      data-testid="play-bank-dilemma-result"
+                      data-dilemma-status={activeBankDilemma.status}
+                      className={`rounded-xl border-2 p-3 text-center ${
+                        activeBankDilemma.status === 'PAID_ETHICAL'
+                          ? 'border-emerald-400 bg-emerald-950/60 text-emerald-200'
+                          : activeBankDilemma.status === 'EVADED_CAUGHT'
+                            ? 'border-rose-500 bg-rose-950/70 text-rose-200'
+                            : 'border-amber-400/70 bg-amber-950/45 text-amber-200'
+                      }`}
+                    >
+                      <div className="font-display text-sm font-black">
+                        {isGainCard
+                          ? activeBankDilemma.status === 'PAID_ETHICAL'
+                            ? '✅ GANANCIA ÉTICA ACREDITADA'
+                            : activeBankDilemma.status === 'EVADED_CAUGHT'
+                              ? '🚨 ¡SALIÓ MAL! GANANCIA REDUCIDA'
+                              : '🕶 GANANCIA MAYOR OBTENIDA'
+                          : activeBankDilemma.status === 'PAID_ETHICAL'
+                            ? '✅ PAGO ÉTICO REGISTRADO'
+                            : activeBankDilemma.status === 'EVADED_CAUGHT'
+                              ? '🚨 ¡SALIÓ MAL! AUMENTO EN EL PAGO'
+                              : '🕶 PAGO EVADIDO SIN CONSECUENCIAS'}
+                      </div>
+                      <div className="mt-1 text-xs font-semibold">
+                        {activeBankDilemma.outcomeMessage}
+                      </div>
+                      <div className="mt-1.5 font-mono-num text-xs font-black">
+                        {resolvedDelta > 0
+                          ? `Ingreso acreditado: +${formatMC(resolvedDelta)}`
+                          : resolvedDelta < 0
+                            ? `Desembolso registrado: -${formatMC(Math.abs(resolvedDelta))}`
+                            : 'Movimiento registrado: 0 MC'}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      data-testid="play-bank-dilemma-close-btn"
+                      onClick={() => setResolvedBankDilemma(null)}
+                      className="btn-primary w-full py-2.5 text-xs font-black"
+                    >
+                      Continuar
+                    </button>
+                  </div>
                 )}
               </div>
-            ) : (
-              <div className="space-y-2.5">
-                <div
-                  data-testid="play-bank-dilemma-result"
-                  data-dilemma-status={activeBankDilemma.status}
-                  className={`rounded-xl border-2 p-3 text-center ${
-                    activeBankDilemma.status === 'PAID_ETHICAL'
-                      ? 'border-emerald-400 bg-emerald-950/60 text-emerald-200'
-                      : activeBankDilemma.status === 'EVADED_CAUGHT'
-                        ? 'border-rose-500 bg-rose-950/70 text-rose-200'
-                        : 'border-amber-400/70 bg-amber-950/45 text-amber-200'
-                  }`}
-                >
-                  <div className="font-display text-sm font-black">
-                    {activeBankDilemma.status === 'PAID_ETHICAL'
-                      ? '✅ FACTURA PAGADA'
-                      : activeBankDilemma.status === 'EVADED_CAUGHT'
-                        ? '🚨 EVASIÓN DETECTADA — PAGO DOBLE'
-                        : '🕶 FACTURA OMITIDA SIN CONSECUENCIAS'}
-                  </div>
-                  <div className="mt-1 text-xs font-semibold">
-                    {activeBankDilemma.outcomeMessage}
-                  </div>
-                  <div className="mt-1.5 font-mono-num text-xs font-black">
-                    {activeBankDilemma.paidAmountCents > 0
-                      ? `Desembolso registrado: -${formatMC(activeBankDilemma.paidAmountCents)}`
-                      : 'Desembolso registrado: 0 MC'}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  data-testid="play-bank-dilemma-close-btn"
-                  onClick={() => setResolvedBankDilemma(null)}
-                  className="btn-primary w-full py-2.5 text-xs font-black"
-                >
-                  Continuar
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+            </div>
+          );
+        })()}
 
       {/* 1-Page Participant Rules Modal */}
       {showRulesModal && (

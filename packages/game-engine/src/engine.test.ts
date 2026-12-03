@@ -539,7 +539,7 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
     const lowCapSession = createGameSession({
       rules: { initialTeamCapitalCents: toCents(50), enableInnovationDeck: false },
     });
-    lowCapSession.teams.STRIPE.position = 37; // +2 -> tile 39 (Fiscal Audit -150 MC on 52-tile board)
+    lowCapSession.teams.STRIPE.position = 24; // +2 -> tile 26 (Bank corner PAY invoice -> triggers insolvency on ethical pay / double penalty)
     startNextRound(lowCapSession, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'r1' });
 
     submitTeamRoll(lowCapSession, 'STRIPE', {
@@ -555,10 +555,23 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
       rng: () => [1, 1],
     });
 
+    const stripeDilemma = lowCapSession.bankInvoiceDilemmas.find(
+      (d) => d.companyId === 'STRIPE' && d.status === 'PENDING'
+    )!;
+    expect(stripeDilemma).toBeDefined();
+    // Resolve with ethical pay (80 MC min > 50 MC cash -> 30 MC unpaid receivable -> inDefault = true)
+    const payRes = resolveBankInvoiceDilemma(
+      lowCapSession,
+      { companyId: 'STRIPE', dilemmaId: stripeDilemma.id, decision: 'PAY_ETHICAL' },
+      { role: 'TEAM', actorId: 'STRIPE', requestId: 'pay_bank_insolv' }
+    );
+    expect(payRes.ok).toBe(true);
+
     expect(lowCapSession.teams.STRIPE.cashCents).toBe(0);
     expect(lowCapSession.teams.STRIPE.inDefault).toBe(true);
     expect(lowCapSession.receivables.length).toBe(1);
-    expect(lowCapSession.receivables[0].remainingAmountCents).toBe(toCents(100));
+    const expectedDebt = stripeDilemma.reasonableAmountCents - toCents(50);
+    expect(lowCapSession.receivables[0].remainingAmountCents).toBe(expectedDebt);
 
     openInvestPhase(lowCapSession, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'inv' });
 
@@ -586,7 +599,7 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
     );
     expect(settleRec.ok).toBe(true);
     expect(lowCapSession.teams.STRIPE.inDefault).toBe(false);
-    expect(lowCapSession.teams.STRIPE.cashCents).toBe(toCents(100));
+    expect(lowCapSession.teams.STRIPE.cashCents).toBe(toCents(200) - expectedDebt);
 
     const repay = repayBankLoan(
       lowCapSession,
@@ -1113,7 +1126,12 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
     expect(legacy.teams.OPENAI.position).toBe(3);
     expect(legacy.teams.OPENAI.cashCents).toBe(toCents(1200));
     expect(legacy.teams.STRIPE.position).toBe(21);
-    expect(legacy.teams.STRIPE.cashCents).toBe(toCents(850));
+    // Landing on corner #21 (Gobierno / FISCAL_AUDIT) generates a GOVERNMENT ethics card dilemma
+    expect(
+      legacy.bankInvoiceDilemmas.some(
+        (d) => d.companyId === 'STRIPE' && d.cornerTheme === 'GOVERNMENT' && d.status === 'PENDING'
+      )
+    ).toBe(true);
 
     openInvestPhase(legacy, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'leg_inv' });
     // Tile 43 does not exist on v1_28 and must be rejected safely
@@ -2293,6 +2311,180 @@ describe('Meritum Market Conquerors — Mandatory Engine Test Suite (12 Teams, 5
       { role: 'TEAM', actorId: 'TESLA', requestId: 'hk_recover_wrong' }
     );
     expect(wrongOwnerRecover.ok).toBe(false);
+
+    verifySessionInvariants(session);
+  });
+
+  it('34. Gobierno (top-left #39) and Market (bottom-right #13) ethics cards: both GAIN and PAY cards with 20% unethical failure (increased cost / reduced gain), privacy & ledger invariants', () => {
+    const session = createGameSession({
+      rules: { enableInnovationDeck: false, maxRounds: 5 },
+    });
+
+    // Land 6 companies on Gobierno (#39) and 6 companies on Market (#13) so we get both GAIN and PAY cards on both corners!
+    const govTeams = ['OPENAI', 'NVIDIA', 'TESLA', 'SPACEX', 'AWS', 'ANDURIL'] as const;
+    const mktTeams = ['MODERNA', 'BYD', 'CROWDSTRIKE', 'STRIPE', 'SIEMENS', 'IBM'] as const;
+    for (const cid of govTeams) {
+      session.teams[cid].position = 37; // +2 -> #39 Gobierno (Top-Left)
+    }
+    for (const cid of mktTeams) {
+      session.teams[cid].position = 11; // +2 -> #13 Market (Bottom-Right)
+    }
+
+    startNextRound(session, { role: 'ADMIN', actorId: 'ADMIN', requestId: 'gm_r1' });
+    for (const cid of COMPANY_IDS) {
+      submitTeamRoll(session, cid, {
+        role: 'TEAM',
+        actorId: cid,
+        requestId: `gm_roll_${cid}`,
+        rng: () => [1, 1],
+      });
+    }
+    resolveMoveAndSettle(session, {
+      role: 'ADMIN',
+      actorId: 'SYSTEM',
+      requestId: 'gm_settle_1',
+      rng: () => [1, 1],
+    });
+
+    expect(session.bankInvoiceDilemmas.length).toBe(12);
+    const govDilemmas = session.bankInvoiceDilemmas.filter((d) => d.cornerTheme === 'GOVERNMENT');
+    const mktDilemmas = session.bankInvoiceDilemmas.filter((d) => d.cornerTheme === 'MARKET');
+    expect(govDilemmas.length).toBe(6);
+    expect(mktDilemmas.length).toBe(6);
+
+    // Both corners produce a balanced mix of GAIN and PAY cards
+    const allGain = session.bankInvoiceDilemmas.filter((d) => d.outcomeKind === 'GAIN');
+    const allPay = session.bankInvoiceDilemmas.filter((d) => d.outcomeKind === 'PAY');
+    expect(allGain.length).toBeGreaterThanOrEqual(4);
+    expect(allPay.length).toBeGreaterThanOrEqual(4);
+
+    // Privacy check: hidden penaltyAmountCents & reducedGainCents are NEVER exposed in team view!
+    for (const d of session.bankInvoiceDilemmas) {
+      const pubView = buildRoleSessionView(session, { role: 'TEAM', companyId: d.companyId });
+      const pubCard = pubView.teamBankDilemmas?.find((x) => x.id === d.id) as unknown as Record<string, unknown>;
+      expect(pubCard).toBeDefined();
+      expect('penaltyAmountCents' in pubCard).toBe(false);
+      expect('reducedGainCents' in pubCard).toBe(false);
+    }
+
+    // --- Test GAIN cards (Ethical vs Unethical 80% success vs Unethical 20% caught -> reduced gain) ---
+    const [gainEth, gainUnethWin, gainUnethCaught] = allGain;
+
+    // 1. GAIN Ethical -> guaranteed +100 MC
+    const cashGainEthBefore = session.teams[gainEth.companyId].cashCents;
+    const resGainEth = resolveBankInvoiceDilemma(
+      session,
+      { companyId: gainEth.companyId, dilemmaId: gainEth.id, decision: 'PAY_ETHICAL' },
+      { role: 'TEAM', actorId: gainEth.companyId, requestId: 'gm_g_eth' }
+    );
+    expect(resGainEth.ok).toBe(true);
+    expect(resGainEth.data?.creditedCashCents).toBe(gainEth.reasonableAmountCents);
+    expect(session.teams[gainEth.companyId].cashCents).toBe(
+      cashGainEthBefore + gainEth.reasonableAmountCents
+    );
+
+    // 2. GAIN Unethical (80% undetected: rng = 0.5) -> higher gain (+150 MC > +100 MC)
+    const cashGainWinBefore = session.teams[gainUnethWin.companyId].cashCents;
+    const resGainWin = resolveBankInvoiceDilemma(
+      session,
+      { companyId: gainUnethWin.companyId, dilemmaId: gainUnethWin.id, decision: 'EVADE_UNETHICAL' },
+      {
+        role: 'TEAM',
+        actorId: gainUnethWin.companyId,
+        requestId: 'gm_g_win',
+        bankAuditRng: () => 0.5,
+      }
+    );
+    expect(resGainWin.ok).toBe(true);
+    expect(resGainWin.data?.caught).toBe(false);
+    expect(resGainWin.data!.creditedCashCents).toBeGreaterThan(gainUnethWin.reasonableAmountCents);
+    expect(session.teams[gainUnethWin.companyId].cashCents).toBe(
+      cashGainWinBefore + gainUnethWin.unethicalGainCents!
+    );
+
+    // 3. GAIN Unethical (20% caught: rng = 0.05) -> REDUCED gain (+30 MC < +100 MC)
+    const cashGainCaughtBefore = session.teams[gainUnethCaught.companyId].cashCents;
+    const resGainCaught = resolveBankInvoiceDilemma(
+      session,
+      {
+        companyId: gainUnethCaught.companyId,
+        dilemmaId: gainUnethCaught.id,
+        decision: 'EVADE_UNETHICAL',
+      },
+      {
+        role: 'TEAM',
+        actorId: gainUnethCaught.companyId,
+        requestId: 'gm_g_caught',
+        bankAuditRng: () => 0.05,
+      }
+    );
+    expect(resGainCaught.ok).toBe(true);
+    expect(resGainCaught.data?.caught).toBe(true);
+    expect(resGainCaught.data?.dilemma.status).toBe('EVADED_CAUGHT');
+    expect(resGainCaught.data!.creditedCashCents).toBeLessThan(gainUnethCaught.reasonableAmountCents);
+    expect(resGainCaught.data!.creditedCashCents).toBe(gainUnethCaught.reducedGainCents);
+    expect(session.teams[gainUnethCaught.companyId].cashCents).toBe(
+      cashGainCaughtBefore + gainUnethCaught.reducedGainCents!
+    );
+
+    // --- Test PAY cards (Ethical vs Unethical 80% -> 0 MC vs Unethical 20% caught -> increased payment 2x) ---
+    const [payEth, payUnethWin, payUnethCaught] = allPay;
+
+    // 4. PAY Ethical -> fair payment (-100 MC)
+    const cashPayEthBefore = session.teams[payEth.companyId].cashCents;
+    const resPayEth = resolveBankInvoiceDilemma(
+      session,
+      { companyId: payEth.companyId, dilemmaId: payEth.id, decision: 'PAY_ETHICAL' },
+      { role: 'TEAM', actorId: payEth.companyId, requestId: 'gm_p_eth' }
+    );
+    expect(resPayEth.ok).toBe(true);
+    expect(session.teams[payEth.companyId].cashCents).toBe(
+      cashPayEthBefore - payEth.reasonableAmountCents
+    );
+
+    // 5. PAY Unethical (80% undetected: rng = 0.7) -> 0 MC (no loss!)
+    const cashPayWinBefore = session.teams[payUnethWin.companyId].cashCents;
+    const resPayWin = resolveBankInvoiceDilemma(
+      session,
+      { companyId: payUnethWin.companyId, dilemmaId: payUnethWin.id, decision: 'EVADE_UNETHICAL' },
+      {
+        role: 'TEAM',
+        actorId: payUnethWin.companyId,
+        requestId: 'gm_p_win',
+        bankAuditRng: () => 0.7,
+      }
+    );
+    expect(resPayWin.ok).toBe(true);
+    expect(resPayWin.data?.caught).toBe(false);
+    expect(session.teams[payUnethWin.companyId].cashCents).toBe(cashPayWinBefore);
+
+    // 6. PAY Unethical (20% caught: rng = 0.1) -> INCREASED payment (2x = -200 MC)
+    const cashPayCaughtBefore = session.teams[payUnethCaught.companyId].cashCents;
+    const resPayCaught = resolveBankInvoiceDilemma(
+      session,
+      {
+        companyId: payUnethCaught.companyId,
+        dilemmaId: payUnethCaught.id,
+        decision: 'EVADE_UNETHICAL',
+      },
+      {
+        role: 'TEAM',
+        actorId: payUnethCaught.companyId,
+        requestId: 'gm_p_caught',
+        bankAuditRng: () => 0.1,
+      }
+    );
+    expect(resPayCaught.ok).toBe(true);
+    expect(resPayCaught.data?.caught).toBe(true);
+    expect(resPayCaught.data?.paidCashCents).toBe(payUnethCaught.reasonableAmountCents * 2);
+    expect(session.teams[payUnethCaught.companyId].cashCents).toBe(
+      cashPayCaughtBefore - payUnethCaught.reasonableAmountCents * 2
+    );
+
+    // Remaining unanswered cards auto-resolve ethically when INVEST closes
+    openInvestPhase(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'gm_inv_1' });
+    closeCurrentRound(session, { role: 'ADMIN', actorId: 'SYSTEM', requestId: 'gm_close_1' });
+    expect(session.bankInvoiceDilemmas.every((d) => d.status !== 'PENDING')).toBe(true);
 
     verifySessionInvariants(session);
   });

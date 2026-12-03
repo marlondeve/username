@@ -796,13 +796,13 @@ export const BOARD_TILES_V2_52: BoardTile[] = [
   // Corner 13 — Bottom-Right
   {
     index: 13,
-    name: 'Innovation & Risk',
+    name: 'Market',
     type: 'INNOVATION_RISK',
     companyId: null,
     priceCents: 0,
     baseRentCents: 0,
-    descriptionEs: 'Evento tecnológico o regulatorio del mazo oficial',
-    descriptionEn: 'Tech or regulatory event from official deck',
+    descriptionEs: 'Carta de Market: decisión ética o no ética (ganar o perder MC)',
+    descriptionEn: 'Market Card: ethical vs unethical decision (gain or lose MC)',
   },
   // Side 2 (Right): indices 14..25
   {
@@ -1060,13 +1060,13 @@ export const BOARD_TILES_V2_52: BoardTile[] = [
   // Corner 39 — Top-Left
   {
     index: 39,
-    name: 'Fiscal Audit',
+    name: 'Gobierno',
     type: 'FISCAL_AUDIT',
     companyId: null,
     priceCents: 0,
     baseRentCents: 0,
-    descriptionEs: 'Auditoría fiscal: pago obligatorio de 150 MC a la Banca',
-    descriptionEn: 'Fiscal Audit: mandatory 150 MC payment to Bank',
+    descriptionEs: 'Carta de Gobierno: decisión ética o no ética (ganar o perder MC)',
+    descriptionEn: 'Government Card: ethical vs unethical decision (gain or lose MC)',
   },
   // Side 4 (Left): indices 40..51
   {
@@ -1410,6 +1410,8 @@ export interface PublicServerQuizChallenge {
   answeredAt: string | null;
 }
 
+export type CornerDilemmaTheme = 'BANK' | 'GOVERNMENT' | 'MARKET';
+export type CornerDilemmaOutcomeKind = 'PAY' | 'GAIN';
 export type BankInvoiceDecision = 'PAY_ETHICAL' | 'EVADE_UNETHICAL';
 
 export type BankInvoiceStatus =
@@ -1424,23 +1426,35 @@ export interface BankInvoiceDilemma {
   roundId: number;
   companyId: CompanyId;
   tileIndex: number;
+  /** Corner card theme: BANK (top-right), GOVERNMENT (top-left), MARKET (bottom-right) */
+  cornerTheme?: CornerDilemmaTheme;
+  /** PAY = obligation/cost card; GAIN = opportunity/revenue card */
+  outcomeKind?: CornerDilemmaOutcomeKind;
   invoiceTitle: string;
   prompt: string;
   ethicalOptionLabel: string;
   unethicalOptionLabel: string;
+  /** Ethical baseline amount (cost for PAY cards, guaranteed reward for GAIN cards) */
   reasonableAmountCents: number;
-  /** Server-side penalty (2x reasonableAmountCents) applied only if evasion is caught */
+  /** Server-side increased penalty (2x reasonableAmountCents) applied if PAY unethical fails (20%) */
   penaltyAmountCents: number;
+  /** Tempting higher reward for GAIN unethical option when undetected (80%) */
+  unethicalGainCents?: number;
+  /** Server-side reduced reward applied if GAIN unethical fails (20%) */
+  reducedGainCents?: number;
   decision: BankInvoiceDecision | null;
   status: BankInvoiceStatus;
+  /** Positive cash paid out by company (for PAY cards) or 0 */
   paidAmountCents: number;
+  /** Signed final MC delta for the company (+gain or -cost) once resolved */
+  netDeltaCents?: number;
   outcomeMessage: string | null;
   createdAt: string;
   resolvedAt: string | null;
 }
 
 export interface PublicBankInvoiceDilemma
-  extends Omit<BankInvoiceDilemma, 'penaltyAmountCents'> {}
+  extends Omit<BankInvoiceDilemma, 'penaltyAmountCents' | 'reducedGainCents'> {}
 
 export interface Offer {
   id: string;
@@ -1539,6 +1553,7 @@ export interface JournalEntry {
     | 'FISCAL_AUDIT'
     | 'BANK_INVOICE_PAYMENT'
     | 'BANK_INVOICE_PENALTY'
+    | 'CORNER_CARD_GAIN'
     | 'INNOVATION_EVENT'
     | 'PRODUCT_PURCHASE'
     | 'SERVER_PURCHASE'

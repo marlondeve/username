@@ -61,9 +61,11 @@ describe('52-Tile Board Architecture, Anti-Clustering, 2D/3D Coherence & Visual 
     // Exact 4 special corners at 0, 13, 26, 39
     expect(BOARD_TILES_V2_52[0].type).toBe('START');
     expect(BOARD_TILES_V2_52[13].type).toBe('INNOVATION_RISK');
+    expect(BOARD_TILES_V2_52[13].name).toBe('Market');
     expect(BOARD_TILES_V2_52[26].type).toBe('CAPITAL_MARKET');
     expect(BOARD_TILES_V2_52[26].name).toBe('Bank');
     expect(BOARD_TILES_V2_52[39].type).toBe('FISCAL_AUDIT');
+    expect(BOARD_TILES_V2_52[39].name).toBe('Gobierno');
 
     const corners = BOARD_TILES_V2_52.filter((t) => t.type !== 'PRODUCT');
     const products = BOARD_TILES_V2_52.filter((t) => t.type === 'PRODUCT');

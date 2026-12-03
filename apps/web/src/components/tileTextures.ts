@@ -651,9 +651,9 @@ export function renderCornerTileCanvas(
   } else if (tileType === 'INNOVATION_RISK') {
     accent = '#a855f7';
     amountColor = '#c084fc';
-    title = 'RISK';
-    subtitle = 'INNOVATION';
-    valueText = rules.enableInnovationDeck ? 'EVENTO' : 'INACTIVO';
+    title = 'MARKET';
+    subtitle = 'CARTA';
+    valueText = 'DECISIÓN';
     indexLabel = tileIndex !== undefined ? `#${tileIndex}` : '#13';
   } else if (tileType === 'CAPITAL_MARKET') {
     accent = '#f59e0b';
@@ -665,9 +665,9 @@ export function renderCornerTileCanvas(
   } else if (tileType === 'FISCAL_AUDIT') {
     accent = '#ef4444';
     amountColor = '#fca5a5';
-    title = 'AUDIT';
-    subtitle = 'FISCAL';
-    valueText = `-${formatMC(rules.fiscalAuditPenaltyCents)}`;
+    title = 'GOBIERNO';
+    subtitle = 'CARTA';
+    valueText = 'DECISIÓN';
     indexLabel = tileIndex !== undefined ? `#${tileIndex}` : '#39';
   }
 

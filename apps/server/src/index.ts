@@ -1165,12 +1165,22 @@ export async function createMeritumServer(options?: {
             payload: { ranking: session.ranking },
           },
         ];
-        if (ack.data && (ack.data.paidCashCents > 0 || ack.data.unpaidReceivableCents > 0)) {
+        if (
+          ack.data &&
+          (ack.data.paidCashCents > 0 ||
+            ack.data.unpaidReceivableCents > 0 ||
+            ack.data.creditedCashCents > 0)
+        ) {
           eventsToEmit.push({
             name: 'ledger.posted',
             payload: {
               roundId: session.currentRoundId,
-              kind: ack.data.caught ? 'BANK_INVOICE_PENALTY' : 'BANK_INVOICE_PAYMENT',
+              kind:
+                ack.data.creditedCashCents > 0
+                  ? 'CORNER_CARD_GAIN'
+                  : ack.data.caught
+                    ? 'BANK_INVOICE_PENALTY'
+                    : 'BANK_INVOICE_PAYMENT',
             },
           });
         }

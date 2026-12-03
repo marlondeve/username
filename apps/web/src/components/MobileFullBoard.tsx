@@ -125,10 +125,10 @@ export const MobileFullBoard: React.FC<MobileFullBoardProps> = ({
         tile.type === 'START'
           ? 'GO'
           : tile.type === 'FISCAL_AUDIT'
-            ? 'AUD'
+            ? 'GOB'
             : tile.type === 'CAPITAL_MARKET'
               ? 'BANK'
-              : 'RSK';
+              : 'MKT';
 
       return (
         <button
@@ -376,10 +376,10 @@ export const MobileFullBoard: React.FC<MobileFullBoardProps> = ({
                     {selectedTile.type === 'START'
                       ? `Bono de vuelta: +${formatMC(view.rules.lapBonusCents)}`
                       : selectedTile.type === 'FISCAL_AUDIT'
-                        ? `Auditoría Fiscal: -${formatMC(view.rules.fiscalAuditPenaltyCents)}`
+                        ? 'Gobierno: carta de decisión ética o no ética (ganar o perder MC)'
                         : selectedTile.type === 'CAPITAL_MARKET'
                           ? 'Bank: decisión ante pago de factura corporativa'
-                          : 'Carta de Innovación y Riesgo'}
+                          : 'Market: carta de decisión ética o no ética (ganar o perder MC)'}
                   </div>
                 </>
               ) : (

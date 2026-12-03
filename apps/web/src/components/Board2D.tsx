@@ -82,12 +82,10 @@ export const Board2D: React.FC<Board2DProps> = ({
       tile.type === 'START'
         ? `+${formatMC(view.rules.lapBonusCents)}`
         : tile.type === 'FISCAL_AUDIT'
-          ? `-${formatMC(view.rules.fiscalAuditPenaltyCents)}`
+          ? 'CARTA'
           : tile.type === 'CAPITAL_MARKET'
             ? 'FACT'
-            : view.rules.enableInnovationDeck
-              ? 'EVT'
-              : 'OFF';
+            : 'CARTA';
 
     if (isCorner) {
       const cornerAccent =
@@ -133,10 +131,10 @@ export const Board2D: React.FC<Board2DProps> = ({
             {tile.type === 'START'
               ? 'START'
               : tile.type === 'FISCAL_AUDIT'
-                ? 'AUDIT'
+                ? 'GOBIERNO'
                 : tile.type === 'CAPITAL_MARKET'
                   ? 'BANK'
-                  : 'RISK'}
+                  : 'MARKET'}
           </div>
 
           {teamsHere.length > 0 ? (

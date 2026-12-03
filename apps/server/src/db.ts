@@ -542,6 +542,18 @@ export class GameDatabase {
               'Banca Corporativa: decisión ética ante factura pendiente según la economía actual';
             t.descriptionEn =
               'Corporate Bank: invoice payment ethics dilemma scaled to current economy';
+          } else if (t.type === 'INNOVATION_RISK' && t.name === 'Innovation & Risk') {
+            t.name = 'Market';
+            t.descriptionEs =
+              'Carta de Market: decisión ética o no ética (ganar o perder MC)';
+            t.descriptionEn =
+              'Market Card: ethical vs unethical decision (gain or lose MC)';
+          } else if (t.type === 'FISCAL_AUDIT' && t.name === 'Fiscal Audit') {
+            t.name = 'Gobierno';
+            t.descriptionEs =
+              'Carta de Gobierno: decisión ética o no ética (ganar o perder MC)';
+            t.descriptionEn =
+              'Government Card: ethical vs unethical decision (gain or lose MC)';
           }
         }
       }
